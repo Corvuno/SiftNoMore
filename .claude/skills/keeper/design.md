@@ -5,6 +5,13 @@ logical. How it looks serves that, and pretty is what the owner likes. Design go
 pictures come before understanding: rounds are costly, the options look alike and they are built
 on guesses. So understanding comes first, and pictures late.
 
+- **Why it exists, and the rulebook.** Every product's `vision.md` opens with why the product
+  exists: what it is to the people using it, in a few plain sentences, not what it does. Every
+  design brief opens with that text. The product's look is kept in one rulebook, `DESIGN.md`, in
+  Impeccable's sections, holding the owner's own words and the few things they fixed; nothing of
+  yours goes in it, and nothing in it says where a part goes or which font does what, because the
+  design has to find that out. To fill it, explain what each section is for and let the owner
+  answer in their words; never hand them guesses to correct.
 - **What is settled.** Each design topic has a record of what the owner decided, in their own
   words, what is open, and your proposals (`project.md` says where). Only their words settle
   something. Start every round from it.
@@ -27,6 +34,11 @@ on guesses. So understanding comes first, and pictures late.
   pick becomes a reference. What a reference gives is the qualities the owner names in it (how
   lines and space balance, how areas are cut, where the eye is led); built from the product's own
   pieces they become its own, while taking over its objects or its layout makes a copy.
+- **The designer looks first, as if it were its own.** Before a round on the look of the whole
+  product, the designer opens the product, says in words what is wrong with it on each device and
+  what it would change and why, from its own judgement, and the owner reads that before anything is
+  drawn. A remark of the owner's is direction to weigh, never a reason to change something on its
+  own.
 - **The designer makes it.** Every sketch, round, variation and critique goes to the `designer`
   agent, with a brief written from the read the owner agreed: what the part is and does at every
   moment, what it is for, its context and today's version, the style it must fit and what the

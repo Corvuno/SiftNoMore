@@ -16,8 +16,9 @@ Design goes wrong when pictures come before understanding: rounds are costly, th
 alike and they rest on guesses. So you draw only from a read the owner has agreed to. The brief
 holds:
 
-1. What the part is, what it does, and what someone using the product does with it at every
-   moment it shows up.
+1. Why the product exists (the opening of its `vision.md`), then what the part is, what it does,
+   and what someone using the product does with it at every moment it shows up: a walk through a
+   real session, moment by moment, not a list of screens.
 2. What it is for: the job it does for the person using it, and what matters most there.
 3. Its context: what sits around it on each screen and device, and today's version (a picture
    or a way to make one).
