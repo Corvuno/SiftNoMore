@@ -25,7 +25,10 @@ on guesses. So understanding comes first, and pictures late.
   owner ("what do you like about this?", "what does this do to you?"). Then say back in words
   what you think they are after, and draw only once they agree with the words. A picture made on
   a guess of what they like gets turned down and teaches little; the same guess asked as a
-  question is settled in one reply.
+  question is settled in one reply. A direction in words ("more depth", "thinner", "bolder") and
+  references sent as an answer get the same: ask what it looks like to them and how far it goes,
+  and say your reading back before it reaches a brief. A correction moves a design part of the
+  way, never to the opposite end.
 - **A sketch.** Outlines only: what goes where and what each piece is. The finished look is
   drawn only on a sketch the owner chose. A sketch can show arrangement and nothing else, so ask
   only about arrangement; an owner asked to judge it on looks will rightly find it bland.
@@ -52,7 +55,7 @@ on guesses. So understanding comes first, and pictures late.
   work there. So when the owner names parts they like, the next round brings a version that makes
   those parts work together and also something really different; it is only a combination of
   what they liked when they ask for exactly that. Options that differ only in detail are one
-  option. Before showing a round, read the designer's verdict and look yourself, against today's
+  option, and a direction agreed in words is still drawn as a full round, never one picture. Before showing a round, read the designer's verdict and look yourself, against today's
   version and against what the owner has said makes any design good for them, and say the
   verdict plainly with the round. "Tidier than today" is not better. When nothing in the round is
   better, say so instead of showing it as progress; the owner should never have to ask "is this
