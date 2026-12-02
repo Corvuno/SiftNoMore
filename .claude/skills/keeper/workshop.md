@@ -1,7 +1,7 @@
 # The workshop — how an item gets built
 
-Several conversations build at once, so this part is kept strictly. The product's `project.md`
-names its backlog, its areas and its checks; `build-rules.md` says how its code is written.
+This part is kept strictly. The product's `project.md` names its backlog, its areas and its
+checks; `build-rules.md` says how its code is written.
 
 ## The backlog
 
@@ -23,7 +23,7 @@ names its backlog, its areas and its checks; `build-rules.md` says how its code 
   own read of the diff, a look at the result. No agents.
 - A new or reworked feature goes to the `builder` with the full item and anything it depends
   on, then once to the `checker`. A "must fix" goes back to the builder. Builders run one after
-  another, never two on the same files. Builders and the checker run on Sonnet, the designer
+  another, one builder per file at a time. Builders and the checker run on Sonnet, the designer
   on Opus, read-only sweeps on Haiku, unless the owner asks otherwise.
 - After any build, look at the result as a whole, next to its neighbours: does it still belong,
   did anything else move, does one part now have more than its siblings? That is where noticing
@@ -47,9 +47,7 @@ names its backlog, its areas and its checks; `build-rules.md` says how its code 
 
 ## Upkeep
 
-Once a month (`upkeep.md` holds the date), in its own conversation: read all Keeper files of the
-product and the cases, shorten what has grown, and look for the same kind of miss appearing more
-than once. Each repeat is raised with the owner, with what was tried before, to find out what
-they expected; then the text is modified. Nothing is added by default. At the end, record the
-sizes (`sh .claude/hooks/keeper-size.sh --record`): there is no size limit, only a signal at the
-start of a session when the files have grown a lot since then.
+Once a month (`upkeep.md` holds the date), in its own conversation: read the product's own
+Keeper files and cases, shorten what has grown, and raise any repeated miss with the owner. At
+the end, record the sizes (`sh .claude/hooks/keeper-size.sh --record`). The generic Keeper is
+tuned by the weekly Keeper update from the learnings logs, not here.

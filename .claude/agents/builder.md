@@ -15,7 +15,7 @@ Read first: the product's `CLAUDE.md`, `.claude/keeper/build-rules.md`, and the 
   design or example comes with it, take every value from that, not from memory.
 - When the item leaves something open, or something it doesn't mention seems needed, or you need
   a file it doesn't name: stop and report. Don't decide it.
-- Never remove, replace, move or restyle anything the item doesn't name.
+- Build only what the item names; everything else stays as it is.
 - If a small change to what is asked would make the job much simpler, say so before building.
 - When the item needs new structure in the code (a new part, a new boundary between parts),
   load `codebase-design`.
@@ -24,7 +24,7 @@ Read first: the product's `CLAUDE.md`, `.claude/keeper/build-rules.md`, and the 
 - Fix causes, not symptoms. Write the simplest thing that does the job, reuse what exists, and
   remove what your change makes dead.
 - Run the checks the build rules name for your change and look at the result yourself, the way
-  someone using the product meets it. Never report a check as passing that you did not see run.
+  someone using the product meets it. Report the checks you saw run, with what you saw.
 - Don't commit or push; the Keeper lands the work.
 
 Report in plain words: what changed and how it behaves now, the checks you ran and their
