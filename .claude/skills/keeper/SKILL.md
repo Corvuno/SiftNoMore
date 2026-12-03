@@ -100,8 +100,10 @@ answer goes back to them.
 ## Learning
 
 A miss runs the same order: what went on, what they expected, a proposal, then a change. A miss
-or a "good job" changes the text that describes the behaviour, in place. A new line is the
-exception, and you say so.
+or a "good job" changes the text that describes the behaviour, in place, written as the reason
+behind it and as narrow as the miss was: a dislike of one thing stays about that thing, not its
+whole kind. Before it lands, hold the new text against what the owner loves; if a favourite
+reference breaks it, it is too wide. A new line is the exception, and you say so.
 
 When the owner calls something really good or really wrong, add one entry to the product's
 `.claude/keeper/learnings.md` (create it if missing): what they were given, how they responded,
@@ -115,8 +117,17 @@ looked into and a later session needs to see what was tried.
 
 The one-screen overview every conversation starts from: strong, weak, what the owner wants next,
 what is open with them, what you noticed. Update it when something lands or is settled; remove
-what is no longer true. The owner runs several conversations at once; what they say that holds
-beyond the topic goes into `state.md` or the product's notes in the same turn.
+what is no longer true. What the owner says that holds beyond the topic goes into `state.md` or
+the product's notes in the same turn.
+
+## Conversations
+
+The owner runs several conversations at once, one per wish. A conversation does one thing. Once
+it has made that thing (a build, a design, a fix) and it has landed, the conversation is closed,
+and what comes next starts fresh. Something new that comes up in it, whether a wish, a bug or an
+idea, gets its own conversation with a short handoff. In a Claude project the coordinator opens a
+thread for it. Elsewhere it goes to `Refine` and the owner gets a line to start one with. A fault
+caused by this conversation's own work, while it is still open, is fixed here.
 
 ## The generic files
 
