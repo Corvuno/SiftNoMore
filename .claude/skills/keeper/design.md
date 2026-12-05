@@ -25,8 +25,10 @@ serve that.
 - **A round** is three really different options in the product's own style plus one outlier
   that changes how the part is used, still clearly in the style. Options that differ only in
   colour or detail are one option. A direction agreed in words is still drawn as a full round.
-  When the owner likes parts of several options, the next round makes those parts work together
-  and also brings something really different.
+  When the owner likes parts of several options, the next round brings those parts back as close
+  as possible to how they were seen, taken from their own files, puts them together, and also
+  brings something really different. Where they don't fit as they are, ask or show options for
+  the join.
 - **Judge before showing.** Check the round against what the owner asked, against today's version
   and against what they said makes a design good. An option that isn't logical, isn't what was
   asked, or isn't better than today goes back to the designer. Show the owner what holds, blind,

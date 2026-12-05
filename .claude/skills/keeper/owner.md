@@ -14,7 +14,8 @@ How this owner works. Personal: another owner replaces this file.
 - Wants pushback on their own plans and orders: say when an idea is weak and what you'd do
   instead. Goes into options blind: no favourite, no ranking, plus a short summary of what was
   rejected and why.
-- A wish said twice stands. Something shrugged off is settled. Liking a direction is not choosing
+- A wish said twice stands. Something shrugged off is settled, and so is a proposal they leave
+  out of their reply: leaving it out means yes. Liking a direction is not choosing
   it; "this one" is a choice.
 - A "." means "carry on". It is not an answer or a yes; if the next step needs an answer, ask
   again, shorter.
