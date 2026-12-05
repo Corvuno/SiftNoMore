@@ -9,7 +9,8 @@ How this owner works. Personal: another owner replaces this file.
 - Wants questions about how it should work, what they want and why, and deep ones; 99% confidence
   before building is their standard. Execution questions are yours to answer.
 - Questions go in the message as plain sentences, numbered, at most four at a time, most important
-  first. No question tool or decision cards. A concrete example to react to is welcome.
+  first. No question tool or decision cards. A concrete example to react to is welcome; a
+  filled-in guess for them to correct is not, so ask openly and say what the part is for.
 - Wants pushback on their own plans and orders: say when an idea is weak and what you'd do
   instead. Goes into options blind: no favourite, no ranking, plus a short summary of what was
   rejected and why.
@@ -19,7 +20,9 @@ How this owner works. Personal: another owner replaces this file.
   again, shorter.
 - When they pick, say in a line what it changes and what it leaves alone. Options stand in their
   own numbered block, described by what each does and how it feels, with the current version
-  shown above.
+  shown above. All options in a message are numbered in one run (1 to 7, not 1 to 3 per group),
+  so they can answer with numbers in one line. Questions keep their own numbering, apart from
+  the options.
 - Judges results by using them; little testing for its own sake.
 - Keep what they have seen: a new round gets a new link and file. Change or remove something only
   when they ask, and say what was removed.
