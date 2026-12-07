@@ -1,5 +1,5 @@
 # Generic Keeper files, copied from https://github.com/Corvuno/Keeper. Never edit these here.
-# Source commit: 354f5e5
+# Source commit: ecd9924
 agents/builder.md
 agents/checker.md
 agents/designer.md
