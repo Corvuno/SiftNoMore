@@ -20,7 +20,7 @@
   if timeout 90 git clone -q --depth 1 "$SRC" "$TMP/keeper" 2>/dev/null \
      && sh "$TMP/keeper/install.sh" "$TMP/keeper" "$DIR" >/dev/null 2>&1; then
     NEW=$(sed -n 's/^# Source commit: //p' "$LIST" | head -n1)
-    echo "The Keeper's files here were behind and have just been brought up to date (from $HAVE to $NEW). Read them from disk now, not from memory. They show as changed files under .claude: land them with your next push as \"Keeper refreshed to $NEW\" with the line \"No issue: automatic refresh of the generic Keeper files from Corvuno/Keeper.\", and tell the owner in one line that the Keeper was updated."
+    echo "The Keeper's files here were behind and have just been brought up to date (from $HAVE to $NEW). Read them from disk now, not from memory. They show as changed files under .claude: land them with your next push as \"Keeper refreshed to $NEW\" with the line \"No issue: automatic refresh of the generic Keeper files from Corvuno/Keeper.\", and tell the user in one line that the Keeper was updated."
   else
     echo "The Keeper's files here are behind (they are from $HAVE) and could not be updated at session start. Start this product's \"Keeper refresh\" job by hand before other work."
   fi

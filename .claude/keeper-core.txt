@@ -1,5 +1,5 @@
 # Generic Keeper files, copied from https://github.com/Corvuno/Keeper. Never edit these here.
-# Source commit: ecd9924
+# Source commit: 07f66fb
 agents/builder.md
 agents/checker.md
 agents/designer.md
@@ -107,7 +107,7 @@ skills/improve-codebase-architecture/SKILL.md
 skills/improve-codebase-architecture/agents/openai.yaml
 skills/keeper/SKILL.md
 skills/keeper/design.md
-skills/keeper/owner.md
+skills/keeper/user.md
 skills/keeper/workshop.md
 skills/learn-taste/SKILL.md
 skills/mobile-native/SKILL.md
