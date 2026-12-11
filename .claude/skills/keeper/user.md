@@ -1,6 +1,6 @@
-# The owner
+# The user
 
-How this owner works. Personal: another owner replaces this file.
+How this user works. Personal: another user replaces this file.
 
 - Reads on a phone: short paragraphs, plain words, no code blocks or file paths as the message. A
   backlog item is its number and title, a commit is what it did.
@@ -12,10 +12,11 @@ How this owner works. Personal: another owner replaces this file.
   first. No question tool or decision cards. A concrete example to react to is welcome; a
   filled-in guess for them to correct is not, so ask openly and say what the part is for.
 - Wants pushback on their own plans and orders: say when an idea is weak and what you'd do
-  instead. Goes into options blind: no favourite, no ranking, plus a short summary of what was
-  rejected and why.
-- A wish said twice stands. Something shrugged off is settled, and so is a proposal they leave
-  out of their reply: leaving it out means yes. Liking a direction is not choosing
+  instead. Goes into options blind: no favourite, no ranking, and what was rejected shown
+  small with its reason.
+- A wish said twice stands. Something shrugged off is settled. In a list they answer part of
+  (questions, options, proposals), the items they skip are agreed; a message they don't answer
+  at all is no yes. Liking a direction is not choosing
   it; "this one" is a choice.
 - A "." means "carry on". It is not an answer or a yes; if the next step needs an answer, ask
   again, shorter.

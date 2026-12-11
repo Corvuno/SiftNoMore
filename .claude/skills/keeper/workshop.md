@@ -6,13 +6,13 @@ checks; `build-rules.md` says how its code is written.
 ## The backlog
 
 - One queue with four states: `Refine` (still being thought through), `Next` (could be built
-  without asking anything), `Building now`, `Parked`; done is closed. What the owner changes
-  there wins. New items go to the bottom unless the owner says top. Search before adding.
+  without asking anything), `Building now`, `Parked`; done is closed. What the user changes
+  there wins. New items go to the bottom unless the user says top. Search before adding.
 - An item starts only when its files are named exactly and none is shared with an item in
   `Building now`; at most three at once. Starting: pull the main branch, mark it `Building now`
   with a comment holding the session link, and take along `Next` items on the same files.
 - Once taken, nothing is asked again; when its checks pass it lands. A real question about what
-  the owner wants sends it back to `Refine` with the question on the item.
+  the user wants sends it back to `Refine` with the question on the item.
 - Built means closed: the landing closes its item and every other open item the same work
   covers. A follow-up is a new item.
 - Every commit names its item, or says why it has none.
@@ -24,7 +24,7 @@ checks; `build-rules.md` says how its code is written.
 - A new or reworked feature goes to the `builder` with the full item and anything it depends
   on, then once to the `checker`. A "must fix" goes back to the builder. Builders run one after
   another, one builder per file at a time. Builders and the checker run on Sonnet, the designer
-  on Opus, read-only sweeps on Haiku, unless the owner asks otherwise.
+  on Opus, read-only sweeps on Haiku, unless the user asks otherwise.
 - After any build, look at the result as a whole, next to its neighbours: does it still belong,
   did anything else move, does one part now have more than its siblings? That is where noticing
   starts.
@@ -48,6 +48,6 @@ checks; `build-rules.md` says how its code is written.
 ## Upkeep
 
 Once a month (`upkeep.md` holds the date), in its own conversation: read the product's own
-Keeper files and cases, shorten what has grown, and raise any repeated miss with the owner. At
+Keeper files and cases, shorten what has grown, and raise any repeated miss with the user. At
 the end, record the sizes (`sh .claude/hooks/keeper-size.sh --record`). The generic Keeper is
 tuned by the weekly Keeper update from the learnings logs, not here.
