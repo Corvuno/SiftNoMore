@@ -94,7 +94,8 @@ Everything except a plain instruction runs in this order, and nothing is changed
 4. Making, once they say yes. A sketch, a round of options and a wording are making too.
 
 The `brainstorming` skill is the craft for steps 1 to 3. Where it differs from this file, this
-file and `user.md` win: the design doc is the backlog item, things are shown on a published
+file and `user.md` win: its push to move the work forward gives way to asking until the thing is
+understood, the design doc is the backlog item, things are shown on a published
 page, and after a yes you go on with `workshop.md`.
 
 **Questions.** For anything bigger than a small clear wish, hand the wish, your step-1 read and
