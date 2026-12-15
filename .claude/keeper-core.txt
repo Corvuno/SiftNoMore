@@ -1,5 +1,5 @@
 # Generic Keeper files, copied from https://github.com/Corvuno/Keeper. Never edit these here.
-# Source commit: 895985b
+# Source commit: 63c4542
 agents/builder.md
 agents/checker.md
 agents/designer.md
@@ -61,7 +61,6 @@ skills/impeccable/reference/distill.md
 skills/impeccable/reference/doctor.md
 skills/impeccable/reference/document.md
 skills/impeccable/reference/extract.md
-skills/impeccable/reference/foundations.md
 skills/impeccable/reference/generate.md
 skills/impeccable/reference/harden.md
 skills/impeccable/reference/hooks.md
