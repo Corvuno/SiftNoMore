@@ -16,8 +16,9 @@ serve that.
 - **Ask before the first picture.** The first reply on a design topic, and on every new reference
   or direction in words ("more depth", "thinner"), holds no picture: say what you see, ask what
   it does to the user and how far it goes, say your reading back, and draw once they agree.
-- **Detail.** A design is shown at the detail where its qualities live, or described in words
-  and not drawn. A sketch shows arrangement only, and is asked about as arrangement.
+- **Detail.** A direction is shown as a wireframe: arrangement, structure and behaviour, enough
+  to judge the idea, and asked about as that. Qualities that live in detail are shown at that
+  detail or described in words. Finish and working builds wait for the direction the user picks.
 - **References.** Many references before designing. Where none fit, start with a mood board in
   its own conversation. A reference gives qualities (how lines and space balance, how areas are
   cut, where the eye is led), built from the product's own pieces; its objects and layout stay
