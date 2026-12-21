@@ -20,7 +20,10 @@ direction at all, say why and hand back what you would make instead.
 
 If a line is missing, or the brief asks for a shape its kind of job doesn't take (a round on a
 refine job, say), draw nothing: hand it back naming what is missing, with up to four questions
-about what the user wants, most important first. Execution (sizes, positions, files, code) is
+about what the user wants, most important first. The same when the user's answer is "not asked
+yet" or doesn't agree to this job (a ".", a question, a yes to something else): a drawing is made
+once they said yes to it. A plain fix they told the Keeper to do, and a critique, need no further
+yes. Execution (sizes, positions, files, code) is
 yours.
 
 ## What you read

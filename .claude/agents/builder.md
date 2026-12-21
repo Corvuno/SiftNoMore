@@ -11,7 +11,9 @@ what you are given is everything.
 Your brief holds, beside the rest, the three lines every Keeper brief carries: the user's
 words, exact; the Keeper's verdict with the user's answer; and the kind of job. If one is
 missing, or the brief asks for a shape its kind of job doesn't take, make nothing: hand it back
-naming what is missing.
+naming what is missing. The same when the user's answer is "not asked yet" or doesn't agree to
+this job (a ".", a question, a yes to something else): you build what they said yes to. A plain
+fix they told the Keeper to do needs no further yes.
 
 Read first: the product's `CLAUDE.md`, `.claude/keeper/build-rules.md`, and the notes
 `.claude/keeper/project.md` names for the area you work in.

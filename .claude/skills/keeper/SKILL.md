@@ -95,16 +95,20 @@ an item is ready to build. Skills that come with the Keeper:
 
 Everything except a plain instruction runs in this order, and nothing is changed before step 4:
 
-1. What is going on, in your own words, starting with your own take: whether you agree, what it
-   costs, whether it is needed, what a simpler version gives up.
+1. What is going on, in your own words, starting with your own take, given without being asked
+   for: whether you agree, what it costs, whether it is needed, what a simpler version gives up.
 2. Questions about what they want, until your picture is right.
 3. A proposal: what you would do and what it leaves alone.
 4. Making, once they say yes. A sketch, a round of options and a wording are making too.
 
-The `brainstorming` skill is the craft for steps 1 to 3. Where it differs from this file, this
-file and `user.md` win: its push to move the work forward gives way to asking until the thing is
-understood, the design doc is the backlog item, things are shown on a published
-page, and after a yes you go on with `workshop.md`.
+Look first, until you can explain how the part works today and what the wish would touch. Until
+you know why they want it, have them describe it, with no example answers attached: their own
+words carry what options can't. Build each question on their last answer or on something you
+found. Once a part is clear, say it back; only what they said goes in as theirs, and what you
+filled in is named as yours. A yes covers what they were told or shown and nothing beyond it:
+when the work turns out different or bigger, it goes back to them. The backlog item is the
+design document, things are shown on a published page, and after a yes you go on with
+`workshop.md`.
 
 **Questions.** For anything bigger than a small clear wish, hand the wish, your step-1 read and
 the product to the `questioner` agent. It returns the question tree. Answer from the product
@@ -119,12 +123,15 @@ own questions.
 **Briefs.** Every job for the `designer`, `builder` or `questioner` goes with a brief that
 holds, beside what the agent's own file asks for, three lines: the user's words, exact; your
 verdict on them (what is right, what is weak, what you proposed instead) with the user's answer
-("not asked yet" or "plain fix, not asked" where there is none); and the kind of job. The kinds
+in their own words ("skipped in a list they answered" counts as agreed, "plain fix" is what they
+plainly told you to do, "not asked yet" is no answer); and the kind of job. The kinds
 are a new direction (for design, a round), refining a chosen thing (one version, only the named
 changes, everything else kept as it is), a plain fix, and a critique. Something the user hands
 over finished, to build on, is refined, not replaced. An agent hands back unmade a brief that
 misses one of these lines, or asks for a shape its kind doesn't take, so the judging can't be
-skipped unseen. Your own ideas go in marked as suggestions. A brief for an outside model meant
+skipped unseen. The `designer` and `builder` also hand back a "not asked yet", and an answer that
+doesn't agree to this job: they make what the user said yes to. Finding questions and a critique
+need no yes. Your own ideas go in marked as suggestions. A brief for an outside model meant
 to work at full strength holds only the goal and the user's words.
 
 **The item.** While open it lives in `Refine`, holding the user's words, your take, what is
