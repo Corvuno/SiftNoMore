@@ -25,27 +25,32 @@ serve that.
   behind. Look first for ideas in the product's own objects.
 - **The designer makes it.** Every sketch, round, variation and critique goes to the `designer`
   agent, with a brief: what the part is and does at every moment, its context and today's
-  version, the style, what the user settled, the user's words as direction, and what the
-  job should hold. A line you can't fill goes to the user as a question.
-- **A round** is three really different options in the product's own style plus one outlier
-  that changes how the part is used, still clearly in the style. Options that differ only in
-  colour or detail are one option. A direction agreed in words is still drawn as a full round.
-  When the user likes parts of several options, the next round brings those parts back as close
-  as possible to how they were seen, taken from their own files, puts them together, and also
-  brings something really different. Where they don't fit as they are, ask or show options for
-  the join.
-- **Judge before showing.** Check the round against what the user asked, against today's version
-  and against what they said makes a design good. An option that isn't logical, isn't what was
-  asked, or isn't better than today goes back to the designer and is replaced, so the round
-  arrives full. Judge an option by what it adds, not by an old dislike. Show the user what
-  holds, blind, with each rejected option shown small with its reason. If nothing holds, say so.
-- **After the pick**, at most one round of variations, then build from the chosen design. A
+  version, the style, what the user settled, what the job should hold, and the three lines every
+  brief carries (`SKILL.md`, "Briefs"). A line you can't fill goes to the user as a question.
+- **A round** is for a new direction: three really different options in the product's own style
+  plus one outlier that changes how the part is used, still clearly in the style. Options that
+  differ only in colour or detail are one option. A direction agreed in words is still drawn as
+  a full round. When the user likes parts of several options, the next round brings those parts
+  back as close as possible to how they were seen, taken from their own files, puts them
+  together, and also brings something really different. Where they don't fit as they are, ask or
+  show options for the join.
+- **Judge before showing.** A fresh `designer`, asked for a critique and given the user's words,
+  the result and the whole screen it sits on, holds it against them: balance, alignment, what
+  the product settled, and anything that came out worse than before. Then you check it against
+  what the user asked, against today's version and against what they said makes a design good.
+  An option that isn't logical, isn't what was asked, or isn't better than today goes back to
+  the designer and is replaced, so the round arrives full. Judge an option by what it adds, not
+  by an old dislike. Show the user what holds, blind, with each rejected option shown small with
+  its reason. If nothing holds, say so.
+- **After the pick**, and whenever the user hands over a design to build on, the job is
+  refining: one version with the named changes, made from the chosen design, the rest kept as
+  it is. At most one round of variations, and only when the user asks for one; then build. A
   round ends by moving what it settled into the live files (the part's file, `DESIGN.md`, the
   code, the backlog), written as what the product is, in reasons from the product. The round's
   own notes then go; what stays is only a drawing or code a live file still builds from,
   described as what it is. So a decision lives in one place, and what was said along the way
   doesn't pile up beside it.
 - **Stop in time.** Each round message opens with its number for the topic; the topic's open
-  notes count them. After two rounds with nothing the user enjoys, park the topic with what was learned. A
-  third round needs the user to say so, knowing it is the third.
+  notes count them. After two rounds with nothing the user enjoys, park the topic with what was
+  learned. A third round needs the user to say so, knowing it is the third.
 - Describe options by what they do and how they feel, not by measurements.

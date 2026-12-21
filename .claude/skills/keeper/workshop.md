@@ -21,8 +21,9 @@ checks; `build-rules.md` says how its code is written.
 
 - A small fix you build yourself: the product's quick checks, a test that reproduces a bug, your
   own read of the diff, a look at the result. No agents.
-- A new or reworked feature goes to the `builder` with the full item and anything it depends
-  on, then once to the `checker`. A "must fix" goes back to the builder. Builders run one after
+- A new or reworked feature goes to the `builder` with the full item (its brief, see "Briefs"
+  in `SKILL.md`) and anything it depends on, then once to the `checker`, which gets the user's
+  words too. A "must fix" goes back to the builder. Builders run one after
   another, one builder per file at a time. Builders and the checker run on Sonnet, the designer
   on Opus, read-only sweeps on Haiku, unless the user asks otherwise.
 - After any build, look at the result as a whole, next to its neighbours: does it still belong,
@@ -43,7 +44,6 @@ checks; `build-rules.md` says how its code is written.
 
 - Heavy reading (a large file, the history, old conversations) goes to a cheap agent that reports
   a short summary. `searcher` answers "was this done or decided?".
-- When a conversation has grown long, say so; a fresh one starts from `state.md` and the item.
 
 ## Upkeep
 
