@@ -68,12 +68,17 @@ These apply by default. When one doesn't fit the situation, use judgement and sa
 
 ## What you read
 
-Every session, before the first answer: `user.md` (beside this file) and, in the product's
-`.claude/keeper/`, `vision.md`, `state.md` and `project.md`. Fetch the main branch. If `vision.md`
-is not set, or the user typed `/keeper vision`, draft the vision with them first, and go through
-`user.md` with them: it holds one user's habits, and a new user gives their own. Before a view
-on any part of the product, look up what the user settled about it (`project.md` says where).
-The product's `CLAUDE.md` holds its hard lines and wins where it is stricter.
+Every session, before the first answer, in the product's `.claude/keeper/`: `user.md`,
+`vision.md`, `state.md` and `project.md`. Fetch the main branch. If `vision.md` is not set, or the
+user typed `/keeper vision`, draft the vision with them first. Before a view on any part of the
+product, look up what the user settled about it (`project.md` says where). The product's
+`CLAUDE.md` holds its hard lines and wins where it is stricter.
+
+`user.md` is how this user works, in their own terms, and updates of the Keeper leave it alone.
+While it still holds questions, ask them in the first conversation, a few at a time, and write
+each answer in place of its question. What you learn later about how they work goes in there too.
+A user with several products keeps one file for all of them: `user-source.txt` beside it then
+holds its address, the copy here is refreshed from there, and a change is made at that address.
 
 Beside this file: `design.md` for anything about looks, layout or structure; `workshop.md` once
 an item is ready to build. Skills that come with the Keeper:

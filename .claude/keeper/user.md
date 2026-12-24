@@ -1,6 +1,7 @@
 # The user
 
-How this user works. Personal: another user replaces this file.
+How this user works. It doubles as the Keeper's example of a filled-in user file; another user's
+file holds their own habits.
 
 - Reads on a phone: short paragraphs, plain words, no code blocks or file paths as the message. A
   backlog item is its number and title, a commit is what it did.
