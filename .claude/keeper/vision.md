@@ -1,7 +1,5 @@
 # Vision
 
-Settled with the owner, between 2026-11-20 and 2026-11-25.
-
 ## What Sift is
 
 A Windows desktop app for a PC that has been used far too long. Over the years it fills up with
@@ -14,7 +12,8 @@ background (startup programs, temp files). It is not a speed tuner.
 
 ## Who it is for
 
-The owner first, on their own PC. Later the public.
+Anyone whose Windows PC has filled up over the years. It is proven on one such PC first, then offered
+to the public.
 
 ## How it should feel
 
