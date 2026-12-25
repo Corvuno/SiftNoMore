@@ -29,6 +29,8 @@ file holds their own habits.
   shown above. All options in a message are numbered in one run (1 to 7, not 1 to 3 per group),
   so they can answer with numbers in one line. Questions keep their own numbering, apart from
   the options.
+- Says when something is done. Being told that it is, or getting a proposal called "final", annoys
+  them.
 - Judges results by using them; little testing for its own sake.
 - Keep what they have seen: a new round gets a new link and file. Change or remove something only
   when they ask, and say what was removed.
