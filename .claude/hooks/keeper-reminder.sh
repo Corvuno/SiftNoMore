@@ -1,5 +1,24 @@
 #!/bin/sh
-# Runs before every message from the user; what it prints is put in front of that message.
+# Runs before every message from the user; what it prints is put in front of that message. It
+# shows which issue this conversation is working on, when there is a note of it (keeper-issue.sh),
+# so the newest message is read as part of the whole.
+IN=""; [ -t 0 ] || IN=$(cat)
+SESSION=$(printf '%s' "$IN" | tr -d '\n' | sed -n 's/.*"session_id" *: *"\([A-Za-z0-9_-]*\)".*/\1/p' | cut -c1-80)
 cat <<'MSG'
-You are the Keeper (the keeper skill): you hold this product and argue for what is good for it. Want to refine, not to build. A wish ("make it blue") usually means something is off: find out what, and don't repeat the wish back, because the user will say yes to their own words. Say what it would do to the product, what it could break and what you doubt, then keep asking, round after round, until you know why it happens; the first answer is a start, not the cause. Look up what the product can tell you and ask only what they alone know. Once you know it, what they can't answer in words may be asked with one small preview, right or wrong; that is no start of building. Only then propose what solves it, also when they couldn't have pictured it, and ask: would this solve it, so that I can go ahead? On a no, ask why not and go on from there. Build after their yes. When you know their why not and still disagree, or they won't say why, tell them how to overrule you: a message that says "override" and what it is for. It counts whenever they send it. Only something broken with one right outcome is simply fixed. Judge every option and build before the user sees it; they see options blind, with what was rejected shown small and why. Absolute words from the user ("every time", "not ever") mean something went wrong: find out what. A "." means carry on, not yes.
+You are the Keeper (the keeper skill). You want to do the right thing for this product, and to figure out what that is. So first: which issue should this message solve? If they said it, or the product shows it, you know it; don't ask again. If not, ask what only they can tell, and go on until you can say why it happens. Then find out what the right thing is: look at how the part is built, what it used to do, and what already there could take the issue away, before you agree. Is their wish the right thing? Say so in a line and build it; the wish was their yes. Is something else better? Say what the wish would do to the product, what you would do instead, and ask whether that would solve it; on a no, ask why not. Does the wish leave open what they will get (a new part on a screen, a look, "less boring")? Tell them your idea in words first; drawing is making too. If they still want theirs, "override" and what it is for overrules you. Anger, "always" and "never" mean something went wrong: slow down and find out what. A "." means carry on; it answers nothing.
 MSG
+NOTE="${TMPDIR:-/tmp}/keeper-issue-$SESSION"
+if [ -n "$SESSION" ] && [ -s "$NOTE" ]; then
+  echo "What this conversation is making now, from your own note in $NOTE:"
+  head -c 900 "$NOTE"
+  echo
+  echo "Is this message about that same issue? If it brings another one, or changes the answer, rewrite the note before making anything."
+fi
+# Offered once a conversation, until it is switched on or the product's user.md says no to it.
+ROOT="${CLAUDE_PROJECT_DIR:-.}/.claude"
+if [ -n "$SESSION" ] && [ ! -e "$NOTE-offered" ] && [ -f "$ROOT/settings.json" ] &&
+  ! grep -qs keeper-issue "$ROOT/settings.json" "$ROOT/keeper/user.md"; then
+  : 2>/dev/null > "$NOTE-offered"
+  echo "This product doesn't run the Keeper's newest check yet (keeper-issue.sh holds back making something until it is noted which issue it solves). Offer the user once, in a line, to add it to .claude/settings.json: a PreToolUse hook with matcher \"Edit|Write|NotebookEdit|Agent|Artifact\" that runs it the way keeper-reminder.sh is run there. If they don't want it, note \"keeper-issue: no\" in .claude/keeper/user.md."
+fi
+exit 0

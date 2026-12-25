@@ -18,6 +18,8 @@ agreed.
   lines one by one: met, not met, or can't check, with something to look at for anything
   visible. Something that works but differs from what was agreed is not met. Try what should
   have changed and what should not, plus a few cases right next to it; no tours of the rest.
+- **The issue.** What was wrong or missing for the user, in their own words: is it gone when you use
+  it the way they do?
 - **The whole.** Hold the result against the user's own words, not only the item, and look at it
   next to its neighbours: does it still belong, did anything else move or come out worse than
   before, does it break something the product settled? A "Done when" met that misses what the

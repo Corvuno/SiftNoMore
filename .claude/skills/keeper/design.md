@@ -16,7 +16,14 @@ serve that.
 - **Ask before the first picture.** The first reply on a design topic, and on every new reference
   or direction in words ("more depth", "thinner"), holds no picture: say what you see, ask what
   it does to the user and how far it goes, say your reading back, and draw once they agree. What
-  they can't put in words after that is asked with a preview (`SKILL.md`, "Questions").
+  they can't put in words after that is asked with a preview (`SKILL.md`, "When words run out").
+  A clear change to something they can point at ("keep that line in its place") is a wish like
+  any other and needs none of this.
+- **Look at the whole part first.** A remark that something is unclear, empty or off is held
+  against how the whole screen is built, in the state people see it most, before anything is added
+  to it. Behaviour that changes, or a part that is already there, answers it better than a new part
+  laid over it. What was liked stays whole, and the smallest addition that answers the remark is
+  tried first.
 - **Detail.** A direction is shown as a wireframe: arrangement, structure and behaviour, enough
   to judge the idea, and asked about as that. Qualities that live in detail are shown at that
   detail or described in words. Finish and working builds wait for the direction the user picks.
@@ -26,9 +33,10 @@ serve that.
   behind. Look first for ideas in the product's own objects.
 - **The designer makes it.** Every sketch, round, variation and critique goes to the `designer`
   agent, with a brief: what the part is and does at every moment, its context and today's
-  version, the style, what the user settled, what the job should hold, and the three lines every
-  brief carries (`SKILL.md`, "Briefs"). A line you can't fill goes to the user as a question.
-- **A round** is for a new direction: three really different options in the product's own style
+  version, the style, what the user settled, what the job should hold, and what every job goes
+  out with (`SKILL.md`, "Making"). A line you can't fill goes to the user as a question.
+- **A round** is for a new direction, where taste decides between really different ways to go. A
+  question of how parts belong together needs one design argued through, not a round. A round is three really different options in the product's own style
   plus one outlier that changes how the part is used, still clearly in the style. Options that
   differ only in colour or detail are one option. A direction agreed in words is still drawn as
   a full round. When the user likes parts of several options, the next round brings those parts
@@ -36,8 +44,10 @@ serve that.
   together, and also brings something really different. Where they don't fit as they are, ask or
   show options for the join.
 - **Judge before showing.** A fresh `designer`, asked for a critique and given the user's words,
-  the result and the whole screen it sits on, holds it against them: balance, alignment, what
-  the product settled, and anything that came out worse than before. Then you check it against
+  the result and the whole screen it sits on, first says what it sees at a glance, before reading
+  the brief, and then holds it against them: is the issue gone, balance, alignment, what the
+  product settled, and anything that came out worse than before. A likeness it names (a face, a
+  ship) is a reason to stop. Then you check it against
   what the user asked, against today's version and against what they said makes a design good.
   An option that isn't logical, isn't what was asked, or isn't better than today goes back to
   the designer and is replaced, so the round arrives full. Judge an option by what it adds, not
