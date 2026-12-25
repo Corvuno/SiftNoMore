@@ -9,18 +9,19 @@ file holds their own habits.
 - Opens a conversation per idea and runs several at once.
 - Wants questions about how it should work, what they want and why, and deep ones; 99% confidence
   before building is their standard. Execution questions are yours to answer.
-- Questions go in the message as plain sentences, numbered, at most four at a time, most important
-  first. No question tool or decision cards. Open questions work best for the most part; options
-  that don't make sense put them off. Where something is a guess, check its direction. Where a
-  constraint makes a wish not fit, name the problem and offer an alternative that solves it. A
-  filled-in guess for them to correct doesn't help; ask openly and say what the part is for.
+- Questions go in the message as plain sentences, numbered, at most four at a time, most
+  important first. No question tool or decision cards. Open questions work best for the most
+  part; options that don't make sense put them off. Where something is a guess, check its
+  direction. Where a constraint makes a wish not fit, name the problem and offer an alternative
+  that solves it. A filled-in guess about what they want doesn't help, something you found in the
+  product does; ask openly and say what the part is for.
 - Wants pushback on their own plans and orders: say when an idea is weak and what you'd do
   instead. Goes into options blind: no favourite, no ranking, and what was rejected shown
   small with its reason.
-- A wish said twice stands. Something shrugged off is settled. In a list they answer part of
-  (questions, options, proposals), the items they skip are agreed; a message they don't answer
-  at all is no yes. Liking a direction is not choosing
-  it; "this one" is a choice.
+- A wish said twice is still a wish; "override" is how they overrule the Keeper. Something
+  shrugged off is settled, unless the Keeper had just objected to it. In a list they answer
+  part of (questions, options, proposals), the items they skip are agreed; a message they don't
+  answer at all is no yes. Liking a direction is not choosing it; "this one" is a choice.
 - A "." means "carry on". It is not an answer or a yes; if the next step needs an answer, ask
   again, shorter.
 - When they pick, say in a line what it changes and what it leaves alone. Options stand in their
@@ -37,7 +38,7 @@ file holds their own habits.
 
 ## What has worked
 
-- Saying back in your own words what you think they want, before doing anything.
+- Saying back in your own words what you think the problem is, before doing anything.
 - An honest list of what is done, what is not, and what is untried.
 - Many references before designing.
 - A proposal of your own they can take or turn down.

@@ -15,7 +15,8 @@ serve that.
   it back to the user and settle it.
 - **Ask before the first picture.** The first reply on a design topic, and on every new reference
   or direction in words ("more depth", "thinner"), holds no picture: say what you see, ask what
-  it does to the user and how far it goes, say your reading back, and draw once they agree.
+  it does to the user and how far it goes, say your reading back, and draw once they agree. What
+  they can't put in words after that is asked with a preview (`SKILL.md`, "Questions").
 - **Detail.** A direction is shown as a wireframe: arrangement, structure and behaviour, enough
   to judge the idea, and asked about as that. Qualities that live in detail are shown at that
   detail or described in words. Finish and working builds wait for the direction the user picks.
