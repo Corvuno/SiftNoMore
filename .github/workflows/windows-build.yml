@@ -1,7 +1,7 @@
 name: Windows build
 
 # Tests the core, builds Sift for Windows and puts the newest build on the "Newest build"
-# release page, where the owner downloads it. Runs when the app itself changes on main.
+# release page, where it is downloaded. Runs when the app itself changes on main.
 on:
   push:
     branches: [main]

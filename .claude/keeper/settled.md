@@ -1,137 +1,112 @@
-# What the owner settled
+# What is settled about Sift
 
-In the owner's words where possible, newest last. Only the owner's words settle something.
+What Sift is and does, by topic, with the reason where there is one. A decision that changes is
+rewritten in place. What is built but unproven in use is listed at the end.
 
-## 2026-11-20
+## Use and trust
 
-- Usage: an occasional manual run. No nags, no background or autorun, no scheduler.
-- Trust: show only; the user decides everything. Duplicates are delicate, temp files easier.
-- Shape: one desktop app with a UI that saves its state. Windows cleaning is a later tab.
-- v1 order: old downloads list, then duplicates, then Windows cleaning.
-- "Old" means all signals (see `vision.md`).
-- Every option is a slider where it can be one.
-- Results need rich filtering (name, size and more) and multi-select.
-- Scan scope: the folders the user points to.
-- Remember: keep-list, scan history, deletion log, per-folder selections. Must handle very many
-  files.
-- Delete means Recycle Bin.
-- The owner writes no code; Claude writes all of it.
+- An occasional run, started by hand and on purpose. No nags, no background process, no autorun, no
+  scheduler.
+- Sift shows, the person using it decides everything. Duplicates are the delicate part; temp files
+  are easier.
+- Removal goes to the Recycle Bin by default. Permanent delete is a deliberate choice and always
+  asks once more, because it can't be undone.
+- Sift remembers the keep-list, the scan history, a log of what was removed, and the choices per
+  folder. It copes with very many files.
 
-## 2026-11-22
+## Shape
 
-- Hard rule, said emphatically: never copy the older tool's look, feel, layout or UI, and do not
-  open it during design or build. Only its functions are inspiration.
-- Functions taken from it, as ideas only: one-click accept of exact duplicates; auto-select
-  "keep largest / newest / shortest-named"; path wildcards; an ignore list; a dry run; an undo
-  log; name search; size and type filters; Shift-click multi-select.
+- One desktop app with a window that saves its state. The app is called Sift, the repository
+  SiftNoMore.
+- Built with Rust, Tauri and SQLite.
+- Order of the work: old downloads and duplicates together, because they go hand in hand; then
+  Windows cleaning, which is separate from the jobs.
+- It is a tool: a logical way to move around it comes before looking fancy, and a little polish is
+  welcome. The interface stays clean and non-intrusive.
+- Every option that can be a slider is a slider.
 
-## 2026-11-25
+## What comes from the older tool
 
-- The app is called Sift (picked from a round of five names). The repository is SiftNoMore.
-- Design only for now: nothing is built until the owner says so.
+- Only functions, options and logic from DupeNoMore. Its look, feel, layout and UI are never copied,
+  and it is not opened during design or build.
+- Taken as ideas: accept exact duplicates in one click; auto-select keep largest, newest or
+  shortest-named; path wildcards; an ignore list; a dry run; an undo log; name search; size and type
+  filters; Shift-click multi-select; and all its actions on files, because they work well there.
 
-- Later the same day: build. The owner handed four things over ("you figure out", "you do it",
-  "pick one for now"): the menu structure and layout ("a logical way to move around it ... It's
-  a tool. It doesn't have to look fancy ... a lick of paint never hurt anyone"), the stack
-  (Rust with Tauri, SQLite: confirmed), the slider defaults ("I'll just play around with it"),
-  and the first slice: old downloads and duplicates together, "because they go hand in hand",
-  with fuzzy duplicates: installer versions, a "1" behind the name, "(1)", and similar telltales.
+## How a run goes
 
-## Layout and menus (no rounds yet; Claude's own proposal, built)
+The menu follows the order of a run, so nothing that belongs to a step sits outside it (a Scan
+button apart from the folders and filters made no sense): folders, then what to find and how fine,
+then scan, then results, and back up to change the settings when the results aren't right.
 
-What was built, for the owner to try and overrule:
-- A sidebar: Scan button with the last scan time on top; "Clean up" with Old downloads and
-  Duplicates (Windows cleaning joins here later); "Sift" with Where to look, History, Settings.
-- Each result page: search, filter chips with counts, a size slider, a list with checkboxes,
-  click / Shift-click / Ctrl+A, and a bar at the bottom: selection size, select by path
-  pattern, Keep, Move to Recycle Bin (always a confirmation listing every file).
-- Slider defaults: unused 6 months, archives 3 months, duplicates from 1 KB, similar names 90%.
-- Calm neutral surfaces, one teal accent, follows Windows light/dark, Segoe UI.
+- **Folders.** One or more per scan. Every folder ever added stays available; the active ones are
+  ticked and dragged into order. Each job has its own order.
+- **Folder order** decides which copy is kept: "keep in order of folders", on by default. When files
+  are identical the copy in the top folder stays; when they are not, the order decides nothing.
+  Filters still work on top.
+- **Jobs.** Several jobs exist side by side, for different folders and settings. Two or three can
+  run at once and be looked at later. Each sets what it finds: old downloads, duplicates or both.
+- **Presets** make it easy to start with the same settings again: built-in ones (quick scan,
+  thorough clean, obvious duplicates, deeper duplicates, installer leftovers, old archives) plus
+  presets people save themselves.
+- **Results are always saved**, with what was selected and reviewed. Files removed since are gone
+  from them on return. Sift reopens with the last job.
+- **Program folders are not skipped** by default; the Folder filter and the skip list cover them.
 
-### After the first try on Windows (2026-11-25)
+## What counts as old
 
-Owner's words: "Colms need to be resizable. Picking what stays needs global handlers (so save
-all X). Filters need to be way more complete. Its also way to liberal: not everything with the
-same size and extention is the same. Valheim was not on github."
-What changed: columns drag to resize (remembered); a row of "keep the newest / oldest / largest /
-smallest / shortest name / shortest path / Sift's pick in every group" buttons; filters for type,
-extension, folder, origin (each a list with counts), a size range and a date range; same-content
-groups are now also compared byte for byte, and show their fingerprint on hover; "From" shows the
-full recorded addresses on hover; similar names start at 95%.
+Every signal together (see `vision.md`).
 
-### What a duplicate is (owner, 2026-11-25)
+## What a duplicate is
 
-"It should find things that are the same. So exactly the same name and same MD5 with a 1 or
-something in it that denotes it's a duplicate, that's a duplicate. Same name with like, same
-content, same installer with a different version number, that's the same."
-So the Duplicates list holds only: Copies (same bytes AND the same name, copy marks aside) and
-Installer versions. Same bytes under unrelated names, the same name with other content, and
-similar names are "not sure": hidden until asked for. Unpacked archives say where their contents
-are ("Unpacked in <folder>"). Program folders are not skipped (Claude's call, the owner said
-"you tell me"); the Folder filter and Skip list cover that.
+The same file twice. So the Duplicates list holds:
 
-### Selecting, filtering, bulk (owner, 2026-11-25)
+- **Copies:** the same bytes and the same name, copy marks aside ("(1)", a "1" behind the name,
+  " - Copy" and similar telltales).
+- **Installer versions:** the same installer with another version number.
 
-"The interface is clean and non-intrusive, that's good. The selection method, it needs work.
-There need to be way more filters to find whatever is there and to sift through it, to not have
-to click too much and bulk action it." The older tool was ahead in "all the different ways you
-can select, filter, find, group, group select, remove" (functions only; its layout "is horrible").
-Built: keep-rule chain in the owner's order (preferred folders, "remove from here first"
-folders, no copy mark, Sift's pick, newest, ...), applied to every group shown in one click;
-protect by path pattern; invert; only selected / undecided / with a selection; hide a group as
-"not duplicates" (remembered); sort groups; Old downloads grouped by folder, origin, type,
-extension or reason with one checkbox per group; keyboard review (J/K, 1-9, A, U, N).
+The same bytes under unrelated names, the same name with other content, and similar names are "not
+sure" and stay hidden until asked for, because the same size and extension doesn't make files the
+same. Same-content groups are compared byte for byte and show their fingerprint on hover. Unpacked
+archives say where their contents are ("Unpacked in <folder>"). "From" shows the full recorded
+addresses on hover, so a wrong origin can be spotted.
 
-### Menu hierarchy (2026-11-26, open, round 0)
+## Results: finding, selecting, bulk
 
-Owner's words: "the logic of the menu, is terrible in this application. It makes no sense that
-the scan button is outside the folders and filters menu.. It needs a hierarchy".
-Status: being understood; questions put to the owner about how a run goes for them. A rebuild
-made without asking was set aside (branch claude/project-thread-pmmofg) and is not a proposal.
+Most of the time in Sift goes into going through the results, so finding and choosing takes few
+clicks and works in bulk.
 
-Owner's answers (2026-11-26), how a run goes:
-1. "Select a or multiple folders to scan. (And i wish the once that have been scanned it added to
-   stay so i can reselect them. Also a way to order them. After folders comes the filters. What do
-   I want found, what granularity."
-2. "If I don't get the results I want, I change them. And I'll probably have multiple jobs running
-   at once for different folders (combinations) and or configs"
-3. Windows cleaning: "Seperate".
+- **Table:** wide, a row per file, grouped: name, folder, size, dates, type, origin and reason.
+  Columns can be resized and remember their width. The file that stays in a group is green.
+- **Filters:** type, extension, folder and origin (lists with counts), size range, date range, and
+  search.
+- **Only what is visible is touched.** Files hidden by a filter are never selected or changed by a
+  selection action, because nobody has seen them.
+- **Keep rules for every group in one click:** a chain in a set order (folder order first, then
+  "remove from here first" folders, no copy mark, Sift's pick, newest and so on), and single rules
+  for newest, oldest, largest, smallest, shortest name and shortest path.
+- **More selecting:** protect by path pattern; invert; only selected, undecided or with a selection;
+  hide a group as "not duplicates" (remembered); sort groups; old downloads grouped by folder,
+  origin, type, extension or reason with one checkbox per group; keyboard review (J/K, 1-9, A, U, N).
 
-Owner's answers, round two (2026-11-26):
-1. Jobs: "Presets for sliders and settings would be helpful. And next start the same config helps."
-2. Folder order: "Picking what to keep hirarcy" (the order decides which copy is kept).
-3. What a job looks for: "All of these. So one could look for both. Other one of the two".
-Still open: whether several jobs run at the same time or sit side by side.
+## Acting
 
-Owner's answers, round three (2026-11-26), in short (full words in the backlog item "Jobs, presets and a menu in the order of a run"):
-- Sift reopens with the last job. Built-in presets (quick scan, thorough clean, obvious duplicates,
-  deeper duplicates, installer leftovers, more Claude finds useful) plus presets you save yourself.
-- Folder order is an input: a "keep in order of folders" choice, on by default. When files are
-  equal the top folder's copy stays; when not equal it doesn't decide. Filters still work on top.
-- Each job sets what it finds (old downloads, duplicates, or both) with a toggle.
-- Several jobs can run at once (two or three) and be looked at later. Results are always saved,
-  with their state; files removed since are gone from them when you come back.
-- Folders: all folders ever added stay available; you tick the active ones and drag them in
-  order. Each job has its own folder order.
-- Will send screenshots of the old tool's options: take the options and logic, never its look.
+- One action per certainty level, as in the older tool.
+- Removed or kept files can be moved to a folder. A kept file can be renamed to its clean name.
+- Filters and the dry run sit in a top bar.
+- Reviewed marks are kept with the saved results.
 
-Owner's answers on the old tool's options (2026-11-26):
-- "If its a option: permenet delete is also good." (Changes the hard line in CLAUDE.md; confirmed as
-  part of the proposal before CLAUDE.md is touched.)
-- Moving removed / kept files: "Yes, just take all the actions as given in DupeNoMore, that works well."
-- Rename the kept file to a clean name: "Yea, good plan!"
-- One action per certainty level: "Yea, like dupeNoMore works. Its actualy brillant."
-- Reviewed, kept with the saved results: "Yea."
-- "ALso filters on visibilty. So only whats visible throuhg filters gets selected by modifiers. - if
-  certain files are not seen, selection modifiers are not aplied."
-- Proposal approved (2026-11-26): "Yes, sounds good". Permanent delete is a deliberate choice, the
-  Recycle Bin stays the default, a permanent delete always asks once more. Next: the layout, in
-  words first (design round 0).
-- Moments of use confirmed (2026-11-26): "yes". Most time: "Going though the results. Mostlily.
-  Have not tried it." No reference program yet ("Dont know so fast..").
-- Layout round 1 (2026-11-26), outline sketches: A jobs down the side, B jobs as tabs with steps in
-  a row, C results with a side panel, D the job as a sentence (rethink). Page:
-  https://claude.ai/artifact/XJkdkUv9cetyZcYtmTqz7C
-- Round 1 reaction (2026-11-26): "B looks best. Acting should have the filters and dry run as a top
-  bar. Information is wide. (Name, folder, size, date modified, and so on. (Also take dupes green
-  for _newest/biggest)". B = jobs as tabs, steps in a row. Next: one round of variations on B.
+## Layout
+
+Jobs as tabs across the top, with the steps Set up › Results › Act in a row. Chosen from
+[four sketches](https://claude.ai/artifact/XJkdkUv9cetyZcYtmTqz7C); not chosen were jobs down the
+side, results with a side panel, and the job written as a sentence. An earlier rebuild on branch
+`claude/project-thread-pmmofg` was set aside and is not a proposal.
+
+## Built, not yet proven in use
+
+Starting points that use may overturn:
+
+- The values behind the sliders and built-in presets (unused 6 months, archives 3 months, duplicates
+  from 1 KB, similar names 95%).
+- The look: calm neutral surfaces, one teal accent, follows Windows light and dark, Segoe UI.

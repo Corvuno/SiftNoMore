@@ -1,4 +1,4 @@
-//! What makes a file "old": every signal together, as the owner settled. Untouched for months,
+//! What makes a file "old": every signal together. Untouched for months,
 //! an installer for a program that is installed, an archive already unpacked, an archive older
 //! than the limit, an installer for which a newer version is here.
 

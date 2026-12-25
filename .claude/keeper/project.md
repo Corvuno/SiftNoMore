@@ -14,8 +14,7 @@
 ## What else to read, and when
 
 - `vision.md` and `settled.md` before taking a view on any part.
-- `settled.md` is the record of what the owner decided, for design topics as well; each design
-  topic gets its own section there once it starts, with its round count.
+- `settled.md` holds what is decided about Sift and why, by topic, design included.
 - `build-rules.md` before touching code: how it is made, where things live, the checks.
 - `CLAUDE.md` holds the hard lines and wins where it is stricter.
 

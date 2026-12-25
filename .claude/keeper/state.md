@@ -7,26 +7,27 @@ The overview every conversation starts from. One screen; what is no longer true 
 - The idea and its limits are clear and written down (`vision.md`, `settled.md`).
 - Building started 2026-11-25. First version of old downloads and duplicates is built: scan,
   every "old" signal, exact, copy-mark, version, same-name and similar-name duplicates, keep-list,
-  skip list, Recycle Bin with put back, history, sliders. The owner downloads it from the
-  "newest" release on GitHub.
-
-## Weak, in the owner's words
-
-- First try (2026-11-25): "way to liberal", columns not resizable, no global keep, filters not
-  complete enough. Addressed the same day; waiting for the owner's next try.
+  skip list, Recycle Bin with put back, history, sliders. It is downloaded from the "newest"
+  release on GitHub.
 
 - Jobs as tabs with Set up › Results › Act, presets, folders per job, several scans at once,
   a wide results table with a top bar, and acting per certainty level (move, rename, permanent
-  delete, dry run, History per kind) landed 2026-11-26 (#2, #3). Waiting for the owner's try.
+  delete, dry run, History per kind) landed 2026-11-26 (#2, #3).
 
-## What the owner wants next, in their order
+## Weak
 
-1. Try old downloads and duplicates, and say what is off.
+- Nothing since the first try on Windows (2026-11-25) has been proven in use. That try showed
+  duplicates matched far too loosely, fixed columns, no way to choose what stays in every group at
+  once, and too few filters; all four were addressed the same day.
+
+## What comes next, most important first
+
+1. A second try of old downloads and duplicates on a real, full PC, to see what is still off.
 2. Windows cleaning (startup programs, temp files), as a later page under "Clean up".
 
-## Open with the owner
+## Open questions
 
-- The layout and slider defaults were Claude's picks, built; the owner judges them in use.
+- Do the layout and the slider defaults hold up in use? They are starting points.
 
 ## Noticed, not yet raised or settled
 

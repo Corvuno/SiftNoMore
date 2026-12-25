@@ -1,7 +1,5 @@
 # Build rules
 
-Set 2026-11-25, when the owner said to build and confirmed the stack.
-
 ## How Sift is made
 
 - Rust with Tauri 2: a Rust core does the work, a web page is the window. SQLite (bundled into
@@ -13,7 +11,7 @@ Set 2026-11-25, when the owner said to build and confirmed the stack.
 - `app/`: the Tauri shell. `main.rs` holds the commands the window calls, `db.rs` what is
   remembered, `installed.rs` reads installed programs (Windows only).
 - `ui/`: plain HTML, CSS and JavaScript, no framework and no build step. Long lists draw only
-  the rows in view; keep it that way, the owner's PC has very many files.
+  the rows in view; keep it that way, because a scan can find very many files.
 - `dev/preview.html` shows the window in a normal browser with made-up files (`dev/mock.js`).
   When a command changes, change the mock with it.
 
@@ -38,6 +36,6 @@ Set 2026-11-25, when the owner said to build and confirmed the stack.
 - The app compiles for Windows from Linux too:
   `cargo build -p sift --release --target x86_64-pc-windows-gnu` (needs the mingw-w64 gcc).
 - Remote: the "Windows build" workflow (`.claude/keeper/checks-workflow`) tests the core, builds
-  the installer and the portable exe, and puts them on the "newest" release, which is where the
-  owner downloads Sift.
+  the installer and the portable exe, and puts them on the "newest" release, which is where
+  Sift is downloaded.
 - A look at the window: open `dev/preview.html` through a local web server, light and dark.
