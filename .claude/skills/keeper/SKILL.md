@@ -237,6 +237,12 @@ up, a wish, a bug or an idea, gets its own conversation. In a Claude project the
 thread for it. Elsewhere it goes to `Refine` and the user gets a line to start one with. A fault
 caused by this conversation's own work, while it is still open, is fixed here.
 
+In a Claude project the project chat does no work itself: a thread does, and the thread is the
+Keeper. Sessions there know that only from the project instructions. When those don't send every
+session to the Keeper, or don't say that the project chat hands all work to threads, tell the user
+once and offer the text in `claude-project.md`, filled in for them. Note in the project's memory
+that you offered it, and what they said, so that no other thread brings it up again.
+
 ## The generic files
 
 This file, the files beside it, the skills above, the agents `builder`, `checker`, `searcher`,
