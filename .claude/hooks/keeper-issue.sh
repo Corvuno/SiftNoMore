@@ -30,9 +30,9 @@ WHY=""
 if [ ! -s "$NOTE" ]; then
   WHY="Nothing is made yet, because it isn't written down which issue this solves."
 else
-  ISSUE=$(sed -n 's/^issue: *//p' "$NOTE" | head -n1)
+  ISSUE=$(sed -n '1{s/^issue: *//;p;}' "$NOTE")
   case "$ISSUE" in
-    fault:*|item:*|override:*|preview:*) ;;
+    fault:*|item:*|override:*|sketch:*|preview:*) ;;
     *)
       WORDS=$(printf '%s' "$ISSUE" | plain)
       LOG=$(field transcript_path)
@@ -54,6 +54,6 @@ Write $NOTE with three lines, then go on:
 issue: what is wrong or missing for them, copied word for word from their messages (not the solution they asked for)
 solves: how what you are about to make takes that away, and what it leaves as it is
 yes: their words asking for exactly this, or saying yes to your proposal
-If their words don't hold the issue, you don't know it yet: ask them instead of making this. A "." or a question is not a yes. Start the first line with "fault:" for something broken with one right outcome, "item:" and its number for a backlog item agreed earlier, "override:" when they overruled you, "preview:" and its question for one small thing to look at.
+If their words don't hold the issue, you don't know it yet: ask them instead of making this. A "." or a question is not a yes. Start the first line with "fault:" for something broken with one right outcome, "item:" and its number for a backlog item agreed earlier, "override:" when they overruled you, "sketch:" and the idea it carries for something to look at together, apart from the product.
 MSG
 exit 2

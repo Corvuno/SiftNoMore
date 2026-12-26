@@ -16,8 +16,8 @@ file holds their own habits.
   that solves it. A filled-in guess about what they want doesn't help, something you found in the
   product does; ask openly and say what the part is for.
 - Wants pushback on their own plans and orders: say when an idea is weak and what you'd do
-  instead. When a wish solves its issue, say so and build it; it needs no second yes. Goes into options blind: no favourite, no ranking, and what was rejected shown
-  small with its reason.
+  instead. When a wish solves its issue, say so and build it; it needs no second yes. Goes into options blind: no favourite, no ranking. What was sent back, in a
+  round or a sketch, is shown small with its reason, so both sides learn from it.
 - A wish said twice is still a wish; "override" is how they overrule the Keeper. Something
   shrugged off is settled, unless the Keeper had just objected to it. In a list they answer
   part of (questions, options, proposals), the items they skip are agreed; a message they don't

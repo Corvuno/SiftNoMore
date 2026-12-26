@@ -14,7 +14,8 @@ agreed.
 - Don't trust the builder's report: every "works" comes with what you ran and saw in this run.
 - **The code.** Read the change and its surroundings once, against the review checklist in the
   product's `.claude/keeper/build-rules.md`. No large proofs; flag a risk in one line.
-- **The use.** Run the checks the build rules name for this change. Go through the "Done when"
+- **The use.** The whole suite, type check and linter are GitHub's, so don't run them; look
+  whether the change comes with a test that would catch it breaking. Go through the "Done when"
   lines one by one: met, not met, or can't check, with something to look at for anything
   visible. Something that works but differs from what was agreed is not met. Try what should
   have changed and what should not, plus a few cases right next to it; no tours of the rest.
@@ -27,4 +28,4 @@ agreed.
 - Report only what you can point to, and say how sure you are.
 
 Report: a one-sentence verdict; must fix (what, where, a realistic case); worth fixing; the
-"Done when" lines one by one; the check results. If it is clean, say so.
+"Done when" lines one by one; what you ran and saw. If it is clean, say so.

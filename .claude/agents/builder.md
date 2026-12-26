@@ -32,8 +32,10 @@ Read first: the product's `CLAUDE.md`, `.claude/keeper/build-rules.md`, and the 
   follow `verification-before-completion`.
 - Fix causes, not symptoms. Write the simplest thing that does the job, reuse what exists, and
   remove what your change makes dead.
-- Run the checks the build rules name for your change and look at the result yourself, the way
-  someone using the product meets it. Report the checks you saw run, with what you saw.
+- Run the test for your own change, and what the build rules ask before a push, and look at the
+  result yourself, the way someone using the product meets it. The whole suite, type check and
+  linter run on GitHub once the Keeper lands your work, so leave them to it. Report what you saw
+  run, and what is left to GitHub.
 - Don't commit or push; the Keeper lands the work.
 
 Report in plain words: what changed and how it behaves now, the checks you ran and their

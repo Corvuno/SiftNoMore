@@ -13,12 +13,12 @@ serve that.
 - **What it is.** Before any picture, work out what the part is, what it does, and what someone
   does with it at every moment it shows up: open the product, read its code and the vision. Say
   it back to the user and settle it.
-- **Ask before the first picture.** The first reply on a design topic, and on every new reference
-  or direction in words ("more depth", "thinner"), holds no picture: say what you see, ask what
-  it does to the user and how far it goes, say your reading back, and draw once they agree. What
-  they can't put in words after that is asked with a preview (`SKILL.md`, "When words run out").
-  A clear change to something they can point at ("keep that line in its place") is a wish like
-  any other and needs none of this.
+- **Draw when it is worth a look.** You know enough for a first sketch when you can say what the
+  part does for the user and what your idea changes about that. What they like in a reference, or how
+  far "more depth" goes, is theirs to tell: say your reading in plain words and hear theirs before
+  you draw on it, because a picture on a wrong reading is a miss. From there you sketch and talk in
+  turns (`SKILL.md`, "Making it together"). A clear change to something they can point at ("keep that
+  line in its place") is a wish like any other and needs none of this.
 - **Look at the whole part first.** A remark that something is unclear, empty or off is held
   against how the whole screen is built, in the state people see it most, before anything is added
   to it. Behaviour that changes, or a part that is already there, answers it better than a new part
@@ -36,10 +36,10 @@ serve that.
   version, the style, what the user settled, what the job should hold, and what every job goes
   out with (`SKILL.md`, "Making"). A line you can't fill goes to the user as a question.
 - **A round** is for a new direction, where taste decides between really different ways to go. A
-  question of how parts belong together needs one design argued through, not a round. A round is three really different options in the product's own style
+  question of how parts belong together needs one design argued through, not a round, and a
+  direction found together in sketches goes on from the last sketch. A round is three really different options in the product's own style
   plus one outlier that changes how the part is used, still clearly in the style. Options that
-  differ only in colour or detail are one option. A direction agreed in words is still drawn as
-  a full round. When the user likes parts of several options, the next round brings those parts
+  differ only in colour or detail are one option. When the user likes parts of several options, the next round brings those parts
   back as close as possible to how they were seen, taken from their own files, puts them
   together, and also brings something really different. Where they don't fit as they are, ask or
   show options for the join.
