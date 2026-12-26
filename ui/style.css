@@ -376,6 +376,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .skipbox summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .skipbox .hint { margin: 8px 0; }
 .finds { display: flex; flex-wrap: wrap; gap: 10px; }
+.finds.compare { margin-top: 10px; }
 .tgl.big { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius); font-size: 14px; font-weight: 600; min-width: 260px; flex: 1; }
 .tgl.big input { align-self: center; }
 .tgl.big small { flex-basis: 100%; padding-left: 26px; color: var(--muted); font-weight: 400; font-size: 12.5px; }

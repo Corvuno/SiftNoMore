@@ -1,7 +1,7 @@
 //! A job's settings, and the presets that fill them in. A preset holds what to find and how
 //! (never folders); the user can also save their own, which the app keeps.
 
-use crate::dupes::DupeSettings;
+use crate::dupes::{Alike, DupeSettings};
 use crate::model::GroupKind;
 use crate::old::OldSettings;
 use crate::scan::{DateBy, Filters};
@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 pub struct DupeKinds {
     pub copies: bool,
     pub versions: bool,
-    pub same_content: bool,
     pub same_name: bool,
     pub similar_name: bool,
 }
@@ -23,7 +22,6 @@ impl Default for DupeKinds {
         DupeKinds {
             copies: true,
             versions: true,
-            same_content: true,
             same_name: true,
             similar_name: true,
         }
@@ -35,11 +33,19 @@ impl DupeKinds {
         match k {
             GroupKind::Copies => self.copies,
             GroupKind::Versions => self.versions,
-            GroupKind::SameContent => self.same_content,
             GroupKind::SameName => self.same_name,
             GroupKind::SimilarName => self.similar_name,
         }
     }
+}
+
+/// How duplicates are compared. Easy: only the same file twice. Advanced: also variants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Compare {
+    Easy,
+    #[default]
+    Advanced,
 }
 
 /// Every setting of a job. Sizes are bytes, dates seconds since 1970.
@@ -52,14 +58,15 @@ pub struct JobSettings {
     pub min_size: u64,
     /// Files larger than this are left out; 0 means no limit.
     pub max_size: u64,
-    /// How alike two names must be to be "similar", in percent.
-    pub similar: u32,
+    /// How freely variants are matched: 1 is tightest, 5 loosest. See `dupes`.
+    pub looseness: u8,
     pub date_by: DateBy,
     pub date_from: Option<i64>,
     pub date_to: Option<i64>,
     /// Only these extensions; empty means all.
     pub extensions: Vec<String>,
     pub skip_system: bool,
+    pub compare: Compare,
     pub kinds: DupeKinds,
 }
 
@@ -70,12 +77,13 @@ impl Default for JobSettings {
             archive_months: 3,
             min_size: 1024,
             max_size: 0,
-            similar: 95,
+            looseness: 3,
             date_by: DateBy::Modified,
             date_from: None,
             date_to: None,
             extensions: Vec::new(),
             skip_system: false,
+            compare: Compare::default(),
             kinds: DupeKinds::default(),
         }
     }
@@ -89,16 +97,36 @@ impl JobSettings {
         }
     }
 
-    /// `content`: whether file contents are read (copies and same-content groups need it).
+    /// Whether groups of this kind are to be shown. Easy wants copies and nothing else.
+    pub fn wants(&self, k: GroupKind) -> bool {
+        match self.compare {
+            Compare::Easy => k == GroupKind::Copies,
+            Compare::Advanced => self.kinds.wants(k),
+        }
+    }
+
+    /// `content`: whether file contents are read (copies need it).
     pub fn dupes(&self, content: bool) -> DupeSettings {
+        // Each step finds everything the step before it finds, and more:
+        // 1 the same thing by name, with a version, size or site behind it; 2 by name alone;
+        // 3 also names a typing slip apart, 4 also names with one word more, both with a like size
+        // or the same site behind them; 5 also names with one other word, without.
+        let alike = match self.looseness {
+            0..=2 => Alike::Off,
+            3 => Alike::Slip,
+            4 => Alike::ExtraWord,
+            _ => Alike::OtherWord,
+        };
         DupeSettings {
             min_size: self.min_size,
-            similar: if self.kinds.similar_name {
-                self.similar
+            alike: if self.wants(GroupKind::SimilarName) {
+                alike
             } else {
-                0
+                Alike::Off
             },
+            strong_only: self.looseness <= 1,
             read_content: content,
+            variants: true,
         }
     }
 
@@ -166,18 +194,14 @@ pub fn builtin() -> Vec<Preset> {
         preset(
             "quick",
             "Quick scan",
-            "Old files and obvious copies, big files only. Fast: names and sizes first.",
+            "Old files and copies, big files only. Fast: names and sizes first.",
             true,
             true,
             JobSettings {
                 untouched_months: 12,
                 archive_months: 6,
                 min_size: MB,
-                kinds: DupeKinds {
-                    same_name: false,
-                    similar_name: false,
-                    ..DupeKinds::default()
-                },
+                compare: Compare::Easy,
                 ..base()
             },
         ),
@@ -190,38 +214,27 @@ pub fn builtin() -> Vec<Preset> {
             JobSettings {
                 untouched_months: 6,
                 archive_months: 3,
-                min_size: 0,
-                similar: 90,
                 ..base()
             },
         ),
         preset(
-            "obvious",
-            "Obvious duplicates",
-            "Only the same file twice, and older versions of one installer.",
+            "easy",
+            "Easy duplicates",
+            "The same file twice, checked by MD5, whatever the name.",
             false,
             true,
             JobSettings {
-                kinds: DupeKinds {
-                    same_content: false,
-                    same_name: false,
-                    similar_name: false,
-                    ..DupeKinds::default()
-                },
+                compare: Compare::Easy,
                 ..base()
             },
         ),
         preset(
-            "deeper",
-            "Deeper duplicates",
-            "Also the same content under other names, the same name with other content, and similar names.",
+            "advanced",
+            "Advanced duplicates",
+            "Also variants: other versions, formats and builds, and names that are alike.",
             false,
             true,
-            JobSettings {
-                min_size: 0,
-                similar: 88,
-                ..base()
-            },
+            JobSettings { ..base() },
         ),
         preset(
             "installers",
@@ -272,12 +285,18 @@ mod tests {
             assert!(!p.values.settings.skip_system, "{}", p.id);
             let k = &p.values.settings.kinds;
             if p.values.find_dupes {
-                assert!(k.copies || k.versions || k.same_content || k.same_name || k.similar_name);
+                assert!(k.copies || k.versions || k.same_name || k.similar_name);
             }
         }
         let find = |id: &str| all.iter().find(|p| p.id == id).unwrap().values.clone();
         assert!(find("installers").find_old && !find("installers").find_dupes);
-        assert!(!find("obvious").find_old && find("obvious").find_dupes);
+        assert!(!find("easy").find_old && find("easy").find_dupes);
+        assert_eq!(find("easy").settings.compare, Compare::Easy);
+        assert_eq!(find("quick").settings.compare, Compare::Easy);
+        assert_eq!(find("advanced").settings.compare, Compare::Advanced);
+        assert_eq!(find("thorough").settings.compare, Compare::Advanced);
+        assert_eq!(find("advanced").settings.looseness, 3);
+        assert_eq!(find("thorough").settings.min_size, 1024);
         assert!(find("quick").find_old && find("quick").find_dupes);
     }
 
@@ -295,16 +314,34 @@ mod tests {
         // Older saved jobs lack newer settings: they get the defaults.
         let partial: JobSettings = serde_json::from_str("{\"maxSize\":7}").unwrap();
         assert_eq!(partial.max_size, 7);
-        assert_eq!(partial.similar, 95);
+        assert_eq!(partial.looseness, 3);
     }
 
     #[test]
     fn kinds_switch_similar_off() {
         let mut s = JobSettings::default();
         s.kinds.similar_name = false;
-        assert_eq!(s.dupes(true).similar, 0);
+        assert_eq!(s.dupes(true).alike, Alike::Off);
         assert!(s.kinds.wants(GroupKind::Copies));
         s.kinds.copies = false;
-        assert!(!s.kinds.wants(GroupKind::Copies));
+        assert!(!s.wants(GroupKind::Copies));
+    }
+
+    #[test]
+    fn easy_wants_copies_and_nothing_else() {
+        let mut s = JobSettings {
+            compare: Compare::Easy,
+            ..Default::default()
+        };
+        s.kinds.copies = false;
+        assert!(s.wants(GroupKind::Copies));
+        for k in [
+            GroupKind::Versions,
+            GroupKind::SameName,
+            GroupKind::SimilarName,
+        ] {
+            assert!(!s.wants(k));
+        }
+        assert_eq!(s.dupes(true).alike, Alike::Off);
     }
 }

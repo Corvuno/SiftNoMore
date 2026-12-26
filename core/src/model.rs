@@ -93,17 +93,35 @@ pub struct OldItem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum GroupKind {
-    /// Duplicates: byte for byte the same, and the same name apart from copy marks
-    /// ("setup.exe", "setup (1).exe", "report - Copy.pdf").
+    /// Duplicates: byte for byte the same, whatever the names. Results saved by older versions
+    /// called this "sameContent" when the names were unrelated.
+    #[serde(alias = "sameContent")]
     Copies,
-    /// Duplicates: versions of one installer ("vlc-3.0.18.exe", "vlc-3.0.20.exe").
+    /// Variants: different versions of one thing ("vlc-3.0.18.exe", "vlc-3.0.20.exe").
     Versions,
-    /// Not sure: byte for byte the same, but under unrelated names.
-    SameContent,
-    /// Not sure: the same name (copy marks aside), different content.
+    /// Variants: the same name (copy marks aside), different content.
     SameName,
-    /// Not sure: names that are nearly the same.
+    /// Variants: other formats, builds or wording of one thing, or names that are nearly the
+    /// same.
     SimilarName,
+}
+
+/// What ties the files of a group of variants together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Why {
+    SameName,
+    Version,
+    /// x64 or x86, setup or portable.
+    Build,
+    /// Another extension.
+    Format,
+    /// Word order, "final" and the like.
+    Wording,
+    /// Names that are nearly the same.
+    Alike,
+    Size,
+    Site,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -115,7 +133,7 @@ pub struct Group {
     pub suggested: u32,
     /// A short word for what ties the group: the shared name or product.
     pub label: String,
-    /// For same-content groups: the MD5 fingerprint all files share, so it can be checked by hand
+    /// For copies: the MD5 fingerprint all files share, so it can be checked by hand
     /// (in Windows: certutil -hashfile <file> MD5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<String>,
@@ -123,10 +141,36 @@ pub struct Group {
     /// group (reviewed, ignored) is stored against it. See `group_key`.
     #[serde(default)]
     pub key: String,
-    /// For copies and same-content groups: the file in the folder highest in the job's order,
+    /// For copies: the file in the folder highest in the job's order,
     /// when that is one file alone (see `keep::apply_folder_picks`).
     #[serde(default, rename = "folderPick")]
     pub folder_pick: Option<u32>,
+    /// For variants: what ties them together.
+    #[serde(default)]
+    pub why: Vec<Why>,
+    /// For variants: more than the names alone says they belong together.
+    #[serde(default)]
+    pub strong: bool,
+    /// For versions: the files by version, then date, the newest first.
+    #[serde(default, rename = "newestFirst")]
+    pub newest_first: Vec<u32>,
+}
+
+impl Group {
+    pub fn new(kind: GroupKind, files: Vec<u32>, suggested: u32, label: impl Into<String>) -> Self {
+        Group {
+            kind,
+            files,
+            suggested,
+            label: label.into(),
+            fingerprint: None,
+            key: String::new(),
+            folder_pick: None,
+            why: Vec::new(),
+            strong: false,
+            newest_first: Vec::new(),
+        }
+    }
 }
 
 impl GroupKind {
@@ -135,7 +179,6 @@ impl GroupKind {
         match self {
             GroupKind::Copies => "copies",
             GroupKind::Versions => "versions",
-            GroupKind::SameContent => "sameContent",
             GroupKind::SameName => "sameName",
             GroupKind::SimilarName => "similarName",
         }
@@ -194,6 +237,49 @@ impl ScanResult {
         }
     }
 
+    /// Brings a result saved by an older version up to date: one group per content, copies
+    /// before variants, keys as they are made now. Gives the old keys that changed, with the
+    /// new one, so that what is remembered about a group can follow it.
+    pub fn upgrade(&mut self) -> std::collections::HashMap<String, String> {
+        // Older results had the same content twice: by name, and again with every name.
+        let sets: Vec<(Option<String>, std::collections::HashSet<u32>)> = self
+            .groups
+            .iter()
+            .map(|g| (g.fingerprint.clone(), g.files.iter().copied().collect()))
+            .collect();
+        let mut by_print: std::collections::HashMap<&str, Vec<usize>> = Default::default();
+        for (i, g) in self.groups.iter().enumerate() {
+            if let (GroupKind::Copies, Some(p)) = (g.kind, &g.fingerprint) {
+                by_print.entry(p).or_default().push(i);
+            }
+        }
+        let mut covered = std::collections::HashSet::new();
+        for at in by_print.values() {
+            for &i in at {
+                let within = |&j: &usize| {
+                    j != i && sets[i].1.is_subset(&sets[j].1) && (sets[i].1 != sets[j].1 || j < i)
+                };
+                if at.iter().any(within) {
+                    covered.insert(i);
+                }
+            }
+        }
+        let mut i = 0;
+        self.groups.retain(|_| {
+            i += 1;
+            !covered.contains(&(i - 1))
+        });
+        self.groups.sort_by_key(|g| g.kind != GroupKind::Copies);
+        let before: Vec<String> = self.groups.iter().map(|g| g.key.clone()).collect();
+        self.fill_keys();
+        before
+            .into_iter()
+            .zip(&self.groups)
+            .filter(|(old, g)| !old.is_empty() && *old != g.key)
+            .map(|(old, g)| (old, g.key.clone()))
+            .collect()
+    }
+
     /// Takes files out of the result: from the lists, from groups (a group with fewer than two
     /// files goes), and the suggestion moves on when it was one of them.
     pub fn remove_files(&mut self, ids: &std::collections::HashSet<u32>) {
@@ -204,8 +290,9 @@ impl ScanResult {
         self.old.retain(|o| !ids.contains(&o.file));
         for g in self.groups.iter_mut() {
             g.files.retain(|i| !ids.contains(i));
+            g.newest_first.retain(|i| !ids.contains(i));
             if ids.contains(&g.suggested) {
-                if let Some(&first) = g.files.first() {
+                if let Some(&first) = g.newest_first.first().or(g.files.first()) {
                     g.suggested = first;
                 }
             }

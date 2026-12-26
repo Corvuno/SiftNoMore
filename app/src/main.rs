@@ -76,7 +76,10 @@ fn job_create(app: State<App>) -> Res<Job> {
     let n = (1..)
         .find(|n| !names.contains(&format!("job {n}")))
         .unwrap();
-    let quick = sift_core::presets::builtin().remove(0);
+    let start = sift_core::presets::builtin()
+        .into_iter()
+        .find(|p| p.id == "thorough")
+        .ok_or("The preset for new jobs is missing.")?;
     let mut job = Job {
         name: format!("Job {n}"),
         folders: db
@@ -89,10 +92,10 @@ fn job_create(app: State<App>) -> Res<Job> {
                 recursive: true,
             })
             .collect(),
-        find_old: quick.values.find_old,
-        find_dupes: quick.values.find_dupes,
-        preset: Some(quick.id),
-        settings: quick.values.settings,
+        find_old: start.values.find_old,
+        find_dupes: start.values.find_dupes,
+        preset: Some(start.id),
+        settings: start.values.settings,
         ..Default::default()
     };
     job.id = db.create_job(&job).map_err(err)?;
@@ -167,7 +170,7 @@ fn save_result(db: &Db, job_id: i64, r: &ScanResult, state: &JobState) {
             &json,
             &st,
             r.old.len() as i64,
-            db::main_groups(r),
+            r.groups.len() as i64,
             r.finished_at,
         );
     }
@@ -205,7 +208,13 @@ async fn job_open(handle: tauri::AppHandle, id: i64) -> Res<String> {
             None => None,
         };
         if let Some(r) = result.as_mut() {
-            r.fill_keys();
+            // Marks on a group follow it to its new key.
+            let moved = r.upgrade();
+            for k in state.reviewed.iter_mut().chain(state.ignored.iter_mut()) {
+                if let Some(new) = moved.get(k) {
+                    *k = new.clone();
+                }
+            }
             dropped = sift_core::recheck(r);
             let db = app.db.lock().unwrap();
             mark_kept(&db, r);

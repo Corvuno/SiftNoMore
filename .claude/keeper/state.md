@@ -14,6 +14,9 @@ The overview every conversation starts from. One screen; what is no longer true 
   a wide results table with a top bar, and acting per certainty level (move, rename, permanent
   delete, dry run, History per kind) landed 2026-11-26 (#2, #3).
 
+- Easy and Advanced compare with one tight-to-loose slider (#4). Before it, a new job hid nearly
+  everything: 1 MB minimum, versions for installers only, and the rest behind a filter.
+
 ## Weak
 
 - Nothing since the first try on Windows (2026-11-25) has been proven in use. That try showed

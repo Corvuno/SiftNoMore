@@ -58,7 +58,7 @@ pub fn folder_picks(result: &ScanResult, order: &[String]) -> Vec<Option<u32>> {
         .groups
         .iter()
         .map(|g| {
-            if !matches!(g.kind, GroupKind::Copies | GroupKind::SameContent) {
+            if g.kind != GroupKind::Copies {
                 return None;
             }
             let files: Vec<&FileEntry> = g
@@ -103,15 +103,7 @@ mod tests {
     }
 
     fn group(kind: GroupKind, files: Vec<u32>) -> Group {
-        Group {
-            kind,
-            suggested: files[0],
-            files,
-            label: String::new(),
-            fingerprint: None,
-            key: String::new(),
-            folder_pick: None,
-        }
+        Group::new(kind, files.clone(), files[0], "")
     }
 
     #[test]
@@ -138,7 +130,7 @@ mod tests {
                 group(GroupKind::Copies, vec![0, 1]),
                 group(GroupKind::Copies, vec![2, 3]),
                 group(GroupKind::SameName, vec![0, 1]),
-                group(GroupKind::SameContent, vec![4, 5]),
+                group(GroupKind::Copies, vec![4, 5]),
             ],
             ..Default::default()
         };

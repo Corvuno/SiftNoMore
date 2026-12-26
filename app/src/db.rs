@@ -159,6 +159,52 @@ CREATE TABLE IF NOT EXISTS job_results (job_id INTEGER PRIMARY KEY, result TEXT,
 CREATE TABLE IF NOT EXISTS presets (id INTEGER PRIMARY KEY, name TEXT NOT NULL, json TEXT NOT NULL);
 ";
 
+/// Settings saved before Easy and Advanced existed (no "compare"): Easy for Obvious duplicates,
+/// Advanced with every kind for the rest. Every new job used to start on Quick scan without
+/// anyone choosing it, and it hid most of what there is to find, so those move to Thorough clean.
+fn upgrade_saved(json: &str) -> serde_json::Value {
+    use serde_json::{json as value, Value};
+    let mut v: Value = serde_json::from_str(json).unwrap_or_default();
+    let preset = v.get("preset").and_then(Value::as_str).map(String::from);
+    let Some(s) = v.get_mut("settings").and_then(Value::as_object_mut) else {
+        return v;
+    };
+    if s.contains_key("compare") {
+        return v;
+    }
+    let easy = preset.as_deref() == Some("obvious");
+    s.insert(
+        "compare".into(),
+        value!(if easy { "easy" } else { "advanced" }),
+    );
+    s.remove("kinds");
+    let defaults = JobSettings::default();
+    if s.remove("similar").and_then(|v| v.as_u64()) == Some(0) {
+        s.insert("looseness".into(), value!(2)); // similar names were switched off
+    }
+    // Quick scan's own values give way; what was set by hand stays.
+    for (key, was, now) in [
+        ("minSize", 1 << 20, defaults.min_size),
+        ("untouchedMonths", 12, defaults.untouched_months as u64),
+        ("archiveMonths", 6, defaults.archive_months as u64),
+    ] {
+        let quick = preset.as_deref() == Some("quick") || key == "minSize";
+        if quick && s.get(key).and_then(Value::as_u64) == Some(was) {
+            s.insert(key.into(), value!(now));
+        }
+    }
+    let renamed = match preset.as_deref() {
+        Some("quick") => Some("thorough"),
+        Some("obvious") => Some("easy"),
+        Some("deeper") => Some("advanced"),
+        _ => None,
+    };
+    if let Some(id) = renamed {
+        v["preset"] = value!(id);
+    }
+    v
+}
+
 /// Folders and patterns nobody wants scanned, put in on first start. The user can remove them.
 const DEFAULT_SKIP: &[&str] = &[
     "*\\node_modules",
@@ -244,7 +290,11 @@ impl Db {
                 untouched_months: num("untouchedMonths", defaults.untouched_months as u64) as u32,
                 archive_months: num("archiveMonths", defaults.archive_months as u64) as u32,
                 min_size: num("minDupeSize", defaults.min_size),
-                similar: num("similarNames", defaults.similar as u64) as u32,
+                looseness: if num("similarNames", 95) == 0 {
+                    2
+                } else {
+                    defaults.looseness
+                },
                 ..defaults
             },
             step: if result.is_some() { "results" } else { "setup" }.into(),
@@ -266,7 +316,7 @@ impl Db {
             };
             let (old, groups, finished) =
                 serde_json::from_str::<sift_core::model::ScanResult>(&json)
-                    .map(|r| (r.old.len() as i64, main_groups(&r), r.finished_at))
+                    .map(|r| (r.old.len() as i64, r.groups.len() as i64, r.finished_at))
                     .unwrap_or_default();
             self.save_job_result(
                 id,
@@ -284,7 +334,7 @@ impl Db {
     // ----- Jobs -----
 
     fn parse_job(id: i64, name: String, json: String) -> Job {
-        let mut j: Job = serde_json::from_str(&json).unwrap_or_default();
+        let mut j: Job = serde_json::from_value(upgrade_saved(&json)).unwrap_or_default();
         j.id = id;
         j.name = name;
         j
@@ -458,7 +508,7 @@ impl Db {
         let mut out = Vec::new();
         for row in rows {
             let (id, name, json) = row?;
-            if let Ok(values) = serde_json::from_str::<PresetValues>(&json) {
+            if let Ok(values) = serde_json::from_value::<PresetValues>(upgrade_saved(&json)) {
                 out.push(UserPreset {
                     id: format!("u{id}"),
                     name,
@@ -725,15 +775,6 @@ impl Db {
     }
 }
 
-/// How many groups count as "duplicates" to review: copies and installer versions.
-pub fn main_groups(r: &sift_core::model::ScanResult) -> i64 {
-    use sift_core::model::GroupKind;
-    r.groups
-        .iter()
-        .filter(|g| matches!(g.kind, GroupKind::Copies | GroupKind::Versions))
-        .count() as i64
-}
-
 pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -874,6 +915,72 @@ mod tests {
         fresh[0].1.md5 = "y".into();
         db.upsert_hashes(&fresh).unwrap();
         assert_eq!(db.hash_cache().unwrap()["c:/a"].md5, "y");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn jobs_and_presets_from_before_easy_and_advanced_open() {
+        use sift_core::presets::Compare;
+        let p = tmp("compare");
+        let db = Db::open(&p).unwrap();
+        // As the 26 November version wrote them.
+        let job = |preset: &str, min: u64| {
+            format!(
+                r#"{{"id":0,"name":"x","folders":[],"findOld":true,"findDupes":true,"preset":{preset},"settings":{{"minSize":{min},"similar":95,"kinds":{{"copies":true,"versions":true,"sameContent":false,"sameName":false,"similarName":false}}}},"step":"setup","list":"old"}}"#
+            )
+        };
+        let rows = [
+            (r#""quick""#, 1 << 20),
+            (r#""obvious""#, 1024),
+            (r#""deeper""#, 0),
+            ("null", 1 << 20),
+        ];
+        for (preset, min) in rows {
+            db.conn
+                .execute(
+                    "INSERT INTO jobs (position, name, json) VALUES (9, 'x', ?1)",
+                    [job(preset, min)],
+                )
+                .unwrap();
+        }
+        let jobs: Vec<Job> = db.jobs().unwrap().into_iter().skip(1).collect();
+        let got: Vec<_> = jobs
+            .iter()
+            .map(|j| {
+                let s = &j.settings;
+                (
+                    j.preset.as_deref(),
+                    s.compare,
+                    s.min_size,
+                    s.kinds.same_name,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (Some("thorough"), Compare::Advanced, 1024, true),
+                (Some("easy"), Compare::Easy, 1024, true),
+                (Some("advanced"), Compare::Advanced, 0, true),
+                (None, Compare::Advanced, 1024, true),
+            ]
+        );
+        db.conn
+            .execute(
+                "INSERT INTO presets (name, json) VALUES ('Mine', ?1)",
+                [r#"{"findOld":false,"findDupes":true,"settings":{"kinds":{"sameName":false}}}"#],
+            )
+            .unwrap();
+        let mine = db.user_presets().unwrap().remove(0).values.settings;
+        assert_eq!(
+            (mine.compare, mine.kinds.same_name),
+            (Compare::Advanced, true)
+        );
+        // What is saved from now on is left as it is.
+        let mut j = jobs[2].clone();
+        j.settings.kinds.same_name = false;
+        db.save_job(&j).unwrap();
+        assert!(!db.job(j.id).unwrap().unwrap().settings.kinds.same_name);
         let _ = std::fs::remove_file(&p);
     }
 

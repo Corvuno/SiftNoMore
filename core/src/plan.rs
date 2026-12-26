@@ -51,9 +51,9 @@ pub struct ShownGroup {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ActRequest {
-    /// Copies and installer versions.
+    /// Copies: the same file.
     pub sure: Strategy,
-    /// Same content under other names, same name, similar names.
+    /// Variants.
     pub not_sure: Strategy,
     /// Old downloads: Leave or Selected only.
     pub old: Strategy,
@@ -266,13 +266,25 @@ pub fn free_path(dir: &str, name: &str, exists: &dyn Fn(&str) -> bool) -> String
 
 fn level_of(kind: GroupKind) -> Level {
     match kind {
-        GroupKind::Copies | GroupKind::Versions => Level::Sure,
+        GroupKind::Copies => Level::Sure,
         _ => Level::NotSure,
     }
 }
 
 /// Newest, oldest or largest of some files; ties go to the higher folder, then the first.
-fn pick_by(strategy: Strategy, files: &[&FileEntry], order: &[String]) -> Option<u32> {
+/// Where the group knows which version is newest (`newest_first`), that decides "newest".
+fn pick_by(
+    strategy: Strategy,
+    files: &[&FileEntry],
+    order: &[String],
+    newest_first: &[u32],
+) -> Option<u32> {
+    if strategy == Strategy::Newest {
+        let shown = |id: &&u32| files.iter().any(|f| f.id == **id);
+        if let Some(&id) = newest_first.iter().find(shown) {
+            return Some(id);
+        }
+    }
     let key = |f: &FileEntry| -> i64 {
         match strategy {
             Strategy::Newest => f.modified,
@@ -313,7 +325,34 @@ pub fn build(result: &ScanResult, req: &ActRequest, exists: &dyn Fn(&str) -> boo
     let mut acted: Vec<&crate::model::Group> = Vec::new();
     let mut undecided = 0;
 
+    // What the person picked by hand goes. A strategy then keeps one of what is still left, copies
+    // first, so two levels can never each remove the file the other one meant to keep.
+    let mut leaving: HashSet<u32> = HashSet::new();
     for sg in &req.shown_groups {
+        let by_hand = groups.get(sg.key.as_str()).is_some_and(|g| {
+            let level = level_of(g.kind);
+            (if level == Level::Sure {
+                req.sure
+            } else {
+                req.not_sure
+            }) == Strategy::Selected
+        });
+        if by_hand {
+            leaving.extend(sg.files.iter().filter(|id| sel_dupes.contains(id)));
+        }
+    }
+    if req.old == Strategy::Selected {
+        leaving.extend(req.shown_old.iter().filter(|id| sel_old.contains(id)));
+    }
+    leaving.retain(|id| !locked.contains(id));
+    let mut shown_groups: Vec<_> = req.shown_groups.iter().collect();
+    shown_groups.sort_by_key(|sg| {
+        groups
+            .get(sg.key.as_str())
+            .is_none_or(|g| level_of(g.kind) != Level::Sure)
+    });
+
+    for sg in shown_groups {
         let Some(&g) = groups.get(sg.key.as_str()) else {
             continue;
         };
@@ -348,12 +387,19 @@ pub fn build(result: &ScanResult, req: &ActRequest, exists: &dyn Fn(&str) -> boo
             if ids.len() < 2 {
                 continue;
             }
-            let files: Vec<&FileEntry> = ids.iter().map(|id| by_id[id]).collect();
+            let files: Vec<&FileEntry> = ids
+                .iter()
+                .filter(|id| !leaving.contains(id) && !go_set.contains(id))
+                .map(|id| by_id[id])
+                .collect();
+            if files.is_empty() {
+                continue;
+            }
             let keep_id = if ids.iter().any(|id| locked.contains(id)) {
                 // A kept or protected file is the one that stays.
                 None
             } else if strategy == Strategy::FolderOrder {
-                let pick = if matches!(g.kind, GroupKind::Copies | GroupKind::SameContent) {
+                let pick = if g.kind == GroupKind::Copies {
                     keep::pick_by_folder(&files, &req.folder_order)
                 } else {
                     None
@@ -364,7 +410,7 @@ pub fn build(result: &ScanResult, req: &ActRequest, exists: &dyn Fn(&str) -> boo
                 }
                 pick
             } else {
-                pick_by(strategy, &files, &req.folder_order)
+                pick_by(strategy, &files, &req.folder_order, &g.newest_first)
             };
             let remove: Vec<u32> = ids
                 .iter()
@@ -548,13 +594,8 @@ mod tests {
 
     fn group(key: &str, kind: GroupKind, files: Vec<u32>) -> Group {
         Group {
-            kind,
-            suggested: files[0],
-            label: key.into(),
-            files,
-            fingerprint: None,
             key: key.into(),
-            folder_pick: None,
+            ..Group::new(kind, files.clone(), files[0], key)
         }
     }
 
@@ -681,6 +722,36 @@ mod tests {
         };
         // Equal sizes: the first one stays.
         assert_eq!(build(&r, &req, &none).ops[0].id, 1);
+    }
+
+    #[test]
+    fn newest_version_beats_newest_date() {
+        // vlc-3.0.20 has the older date, vlc-3.0.9 the newer one.
+        let mut g = group("v", GroupKind::Versions, vec![0, 1]);
+        g.newest_first = vec![0, 1];
+        let r = ScanResult {
+            files: vec![
+                file(0, "C:\\a\\vlc-3.0.20.exe", 10, 100),
+                file(1, "C:\\a\\vlc-3.0.9.exe", 10, 900),
+            ],
+            groups: vec![g],
+            ..Default::default()
+        };
+        let req = ActRequest {
+            not_sure: Strategy::Newest,
+            shown_groups: shown(&r),
+            ..Default::default()
+        };
+        let p = build(&r, &req, &none);
+        assert_eq!(p.ops.iter().map(|o| o.id).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(p.items[0].level, Level::NotSure);
+        // The level for the same file does not reach variants.
+        let req = ActRequest {
+            sure: Strategy::Newest,
+            not_sure: Strategy::Leave,
+            ..req
+        };
+        assert!(build(&r, &req, &none).ops.is_empty());
     }
 
     #[test]
@@ -853,6 +924,42 @@ mod tests {
         assert_eq!(p.ops[1].to.as_deref(), Some("E:\\Keep\\report (1).pdf"));
         assert_eq!(p.ops[2].from, "E:\\Keep\\report (1).pdf");
         assert_eq!(p.ops[2].to.as_deref(), Some("E:\\Keep\\report.pdf"));
+    }
+
+    #[test]
+    fn two_levels_never_remove_both_copies_of_what_stays() {
+        // 0 and 1 are the same file, 2 an older version. The levels prefer different twins.
+        let mut r = two_copies();
+        r.files.push(FileEntry {
+            id: 2,
+            path: "C:/z/old.exe".into(),
+            ..r.files[0].clone()
+        });
+        for f in &mut r.files {
+            f.modified = 5;
+        }
+        for order in [vec![0, 1, 2], vec![1, 0, 2]] {
+            let mut versions = group("v", GroupKind::Versions, vec![0, 1, 2]);
+            versions.newest_first = order;
+            r.groups.retain(|g| g.kind == GroupKind::Copies);
+            r.groups.insert(0, versions);
+            for (sure, picked) in [(Strategy::Newest, vec![]), (Strategy::Selected, vec![0])] {
+                let p = build(
+                    &r,
+                    &ActRequest {
+                        sure,
+                        not_sure: Strategy::Newest,
+                        selected_dupes: picked,
+                        shown_groups: shown(&r),
+                        ..Default::default()
+                    },
+                    &|_| false,
+                );
+                let gone: HashSet<u32> = p.ops.iter().map(|o| o.id).collect();
+                assert!(gone.contains(&2), "{gone:?}");
+                assert_eq!(gone.len(), 2, "{gone:?}");
+            }
+        }
     }
 
     #[test]

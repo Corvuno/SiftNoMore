@@ -31,9 +31,9 @@ const RT = new Map(); // job id -> runtime
 
 // The filters of a job are one set, shared by both lists and by Act.
 const newOldState = (f) => ({ f, sort: { key: 'size', asc: false }, groupBy: 'none', folded: new Set(), onlySel: false, sel: new Set(), focus: -1, anchor: -1, shownCount: 0 });
-const newDupesState = (f) => ({ f, kinds: new Set(), notSure: false, show: 'all', gsort: 'kind', showDismissed: false, hideSingles: false, keys: false, sel: new Set(), focus: -1, anchor: -1, vis: new Map(), onTouch: null });
+const newDupesState = (f) => ({ f, kinds: new Set(), show: 'all', gsort: 'kind', showDismissed: false, hideSingles: false, keys: false, sel: new Set(), focus: -1, anchor: -1, vis: new Map(), onTouch: null });
 // What was chosen on the Act step; permanent delete is never remembered.
-const newActState = () => ({ sure: 'selected', notSure: 'leave', old: 'leave', removal: 'recycle', moveTo: '', keepStructure: true, moveKept: false, moveKeptTo: '', renameKept: false, dry: false, plan: null });
+const newActState = () => ({ sure: 'selected', notSure: 'selected', old: 'leave', removal: 'recycle', moveTo: '', keepStructure: true, moveKept: false, moveKeptTo: '', renameKept: false, dry: false, plan: null });
 
 function rtOf(id) {
   if (!RT.has(id)) { const f = newFilter(); RT.set(id, { result: null, files: new Map(), f, old: newOldState(f), dupes: newDupesState(f), act: newActState(), ignored: new Set(), reviewed: new Set(), loaded: false, scanning: false, progress: null, dropped: 0, saved: '' }); }
@@ -82,15 +82,23 @@ const REASON = {
   superseded: { label: 'Newer version here', text: () => 'Newer version here', tip: (s) => `A newer version is here: ${s.newer}` },
 };
 
-// Duplicates are what a person means by one: the same file twice (same bytes, same name apart
-// from a copy mark), or an older version of the same installer. The rest is "not sure".
+// Copies are duplicates: the same bytes, whatever the name. The other kinds are variants: one
+// thing in different shapes.
 const GROUP = {
-  copies: { label: 'Copies', main: true, tip: 'Byte for byte the same, with the same name or a copy mark like “1”, “(1)” or “- Copy”' },
-  versions: { label: 'Installer versions', main: true, tip: 'Installers of the same program with different version numbers' },
-  sameContent: { label: 'Same content, other name', tip: 'Byte for byte the same, but the names are unrelated. Could be a renamed copy, or files that happen to be equal.' },
+  copies: { label: 'Copies', main: true, tip: 'Byte for byte the same, whatever the names' },
+  versions: { label: 'Versions', tip: 'Different versions of one program or file' },
   sameName: { label: 'Same name, other content', tip: 'The same name (copy marks aside), but the content differs: perhaps changed later' },
-  similarName: { label: 'Similar names', tip: 'Names that are nearly the same, content differs' },
+  similarName: { label: 'Similar names', tip: 'Another format, build or wording of one thing, or names that are nearly the same; content differs' },
 };
+
+const WHY = { sameName: 'same name', version: 'other version', build: 'other build', format: 'other format', wording: 'other wording', alike: 'alike names', size: 'similar size', site: 'same site' };
+
+// "3 copies · 1 variant group"
+function groupCounts(groups) {
+  const copies = groups.filter((g) => GROUP[g.kind].main).length;
+  const variants = groups.length - copies;
+  return `${nf.format(copies)} ${copies === 1 ? 'copy' : 'copies'} · ${nf.format(variants)} variant group${variants === 1 ? '' : 's'}`;
+}
 
 let toastTimer = null;
 function toast(html, action) {
@@ -353,7 +361,7 @@ function jobLeft(j) {
   let old, groups, reviewed;
   if (r && r.loaded && r.result) {
     old = r.result.old.length;
-    groups = r.result.groups.filter((g) => GROUP[g.kind] && GROUP[g.kind].main).length;
+    groups = r.result.groups.length;
     reviewed = r.reviewed.size;
   } else {
     const c = S.overview && S.overview.counts[j.id];
@@ -427,8 +435,7 @@ function listSwitch() {
   const j = job();
   if (S.view !== 'job' || !j || j.step !== 'results' || !(j.findOld && j.findDupes) || !S.result) return '';
   const l = curList(j);
-  const mainGroups = S.result.groups.filter((g) => GROUP[g.kind].main).length;
-  return `<div class="seg" role="tablist" aria-label="List"><button class="${l === 'old' ? 'on' : ''}" data-list="old">Old downloads<span class="n">${nf.format(S.result.old.length)}</span></button><button class="${l === 'dupes' ? 'on' : ''}" data-list="dupes">Duplicates<span class="n">${nf.format(mainGroups)}</span></button></div>`;
+  return `<div class="seg" role="tablist" aria-label="List"><button class="${l === 'old' ? 'on' : ''}" data-list="old">Old downloads<span class="n">${nf.format(S.result.old.length)}</span></button><button class="${l === 'dupes' ? 'on' : ''}" data-list="dupes">Duplicates<span class="n">${nf.format(S.result.groups.length)}</span></button></div>`;
 }
 
 function header(title, sub, extra = '') {
@@ -1166,7 +1173,7 @@ const CHAIN_RULES = {
   notRemoveFirst: { label: 'Not in a “remove from here first” folder', score: (f) => (pref('removeFirst', []).some((p) => inFolder(f, p)) ? 0 : 1) },
   nomark: { label: 'No copy mark in the name, like (1) or - Copy', score: (f) => (hasCopyMark(f.name) ? 0 : 1) },
   suggested: { label: 'Sift’s pick', score: (f, g) => (f.id === g.suggested ? 1 : 0) },
-  newest: { label: 'Newest', score: (f) => f.modified },
+  newest: { label: 'Newest', score: (f, g) => (g.newestFirst?.length ? -g.newestFirst.indexOf(f.id) : f.modified) },
   oldest: { label: 'Oldest', score: (f) => -f.modified },
   largest: { label: 'Largest', score: (f) => f.size },
   smallest: { label: 'Smallest', score: (f) => -f.size },
@@ -1284,7 +1291,7 @@ function groupsShown(act) {
   const qt = searchTest(F.query);
   st.vis = new Map();
   let out = S.result.groups.filter((g) => {
-    if (!act && (st.kinds.size ? !st.kinds.has(g.kind) : !(GROUP[g.kind].main || st.notSure))) return false;
+    if (!act && st.kinds.size && !st.kinds.has(g.kind)) return false;
     if (S.ignored.has(g.key) && !(st.showDismissed && !act)) return false;
     if (g.files.filter((id) => S.files.has(id)).length < 2) return false;
     const ok = g.files.map((id) => S.files.get(id)).filter((f) => f && fileMatches(f, F, (x) => x.modified, null));
@@ -1323,15 +1330,13 @@ function renderDupes(main) {
   const r = S.result;
   const counts = {};
   for (const g of r.groups) counts[g.kind] = (counts[g.kind] || 0) + 1;
-  const mainCount = r.groups.filter((g) => GROUP[g.kind].main).length;
-  const notSureCount = r.groups.length - mainCount;
   const totalFree = r.groups.filter((g) => g.kind === 'copies').reduce((a, g) => a + freeable(g), 0);
   const viewOn = () => st.show !== 'all' || st.hideSingles || st.showDismissed;
-  const extra = `<button class="btn small popbtn ${st.kinds.size || st.notSure ? 'on' : ''}" id="certPop">Certainty ▾</button>
+  const extra = `<button class="btn small popbtn ${st.kinds.size ? 'on' : ''}" id="kindsPop">Kinds ▾</button>
     <button class="btn small popbtn ${viewOn() ? 'on' : ''}" id="viewPop">Groups ▾</button>`;
   const sortOpts = [['kind', 'kind'], ['freed', 'space freed'], ['count', 'number of files'], ['name', 'name']].map(([k, l]) => `<option value="${k}" ${st.gsort === k ? 'selected' : ''}>${l}</option>`).join('');
 
-  main.innerHTML = header('Duplicates', `${nf.format(mainCount)} groups of duplicates · the extra copies take ${size(totalFree)}` + (notSureCount ? ` · ${nf.format(notSureCount)} more groups not sure` : ''),
+  main.innerHTML = header('Duplicates', `${groupCounts(r.groups)} · the extra copies take ${size(totalFree)}`,
     `<div class="tools"><span class="slide">Sort groups by <select id="gsort" class="btn small">${sortOpts}</select></span>
       <button class="btn small" id="recheck" title="Look at the files on disk again and drop what is gone or changed">Re-check files</button></div>`) +
     topbarHtml(F, extra) +
@@ -1341,7 +1346,7 @@ function renderDupes(main) {
       ${Object.entries(QUICK).filter(([k]) => k !== 'mine' && k !== 'suggested').map(([k, v]) => `<button class="btn small" data-allrule="${k}">${esc(v.label)}</button>`).join('')}
       <button class="btn small" id="keepAllShown" title="Unselect every shown file in the groups shown">keep all</button>
       <span class="chipsep"></span>
-      <button class="btn small" id="acceptSure" title="In every sure group (copies, versions) keep the file Sift would keep">Accept Sift’s pick in sure groups</button>
+      <button class="btn small" id="acceptSure" title="In every group of copies keep the file Sift would keep">Accept Sift’s pick in copies</button>
       <button class="btn small" id="keepMatching" title="Keep the files matching the search, select the other shown files of those groups">Keep matching</button>
       <button class="btn small" id="removeMatching" title="Select the files matching the search; never every file of a group">Remove matching</button>
       <button class="btn small" id="ignoreShown" title="Hide the groups shown for this job. They can be brought back from Groups ▾.">Ignore shown groups</button>
@@ -1376,14 +1381,16 @@ function renderDupes(main) {
     if (row.id === undefined) {
       const ids = visOf(g);
       const sizes = new Set(ids.map((id) => S.files.get(id)?.size));
-      const each = sizes.size === 1 ? `${size([...sizes][0])} each` : 'different sizes';
+      const each = sizes.size === 1 ? `${size([...sizes][0])} each` : (g.why || []).includes('size') ? '' : 'different sizes';
       const nSel = ids.filter((id) => st.sel.has(id)).length;
       const tip = g.fingerprint ? `Compared byte for byte: identical.\nFingerprint (MD5): ${g.fingerprint}` : GROUP[g.kind].tip;
       const isDismissed = st.showDismissed && S.ignored.has(g.key);
       const rev = S.reviewed.has(g.key);
+      const why = (g.why || []).map((w) => WHY[w]).join(' · ');
+      const weak = why && !g.strong ? ' <span class="muted" title="Little more than the names ties these together">weaker match</span>' : '';
       return {
         cls: 'group',
-        html: `<div title="${esc(tip)}"><b>${esc(GROUP[g.kind].label)}</b> · ${esc(g.label)} · ${ids.length}${ids.length < g.files.length ? ' of ' + g.files.length : ''} files · ${each}${nSel ? ` · <span class="accentText">${nSel} selected</span>` : ''}${rev ? ' <span class="tag accent" title="You looked at this group">reviewed ✓</span>' : ''}</div>
+        html: `<div title="${esc(why ? tip + '\n' + why : tip)}"><b>${esc(GROUP[g.kind].label)}</b> · ${esc(g.label)} · ${ids.length}${ids.length < g.files.length ? ' of ' + g.files.length : ''} files${each ? ' · ' + each : ''}${why ? ' · ' + why : ''}${weak}${nSel ? ` · <span class="accentText">${nSel} selected</span>` : ''}${rev ? ' <span class="tag accent" title="You looked at this group">reviewed ✓</span>' : ''}</div>
           <div class="acts">Keep: <button class="linkbtn" data-rule="mine" data-g="${i}">my rules</button><button class="linkbtn" data-rule="newest" data-g="${i}">newest</button><button class="linkbtn" data-rule="oldest" data-g="${i}">oldest</button><button class="linkbtn" data-rule="largest" data-g="${i}">largest</button><button class="linkbtn" data-rule="all" data-g="${i}">all</button>
           <button class="linkbtn quiet" data-review="${i}" title="${rev ? 'Take the reviewed mark off (R)' : 'Mark as looked at (R)'}">${rev ? 'Not reviewed' : 'Reviewed'}</button>
           <button class="linkbtn quiet" data-dismiss="${i}" title="${isDismissed ? 'Show this group as duplicates again' : 'Hide this group: these are not duplicates (remembered)'}">${isDismissed ? 'Duplicates after all' : 'Not duplicates'}</button></div>`,
@@ -1503,24 +1510,16 @@ function renderDupes(main) {
 
   // Which kinds of group, and the ways to look at the groups.
   const kindPanel = (b) => openPanel(b, 340, (pop) => {
-    const mainKinds = Object.keys(GROUP).filter((k) => GROUP[k].main);
-    const sureKinds = Object.keys(GROUP).filter((k) => !GROUP[k].main);
     const row = (k) => `<label class="popi" title="${esc(GROUP[k].tip)}"><input type="checkbox" class="check" data-gkind="${k}" ${st.kinds.has(k) ? 'checked' : ''}><span class="p">${GROUP[k].label}</span><span class="n">${nf.format(counts[k] || 0)}</span></label>`;
-    pop.innerHTML = `<div class="popl"><div class="pophead">Duplicates</div>${mainKinds.map(row).join('')}<div class="pophead">Not sure</div>${sureKinds.map(row).join('')}
-      <label class="popi"><input type="checkbox" class="check" id="notSure" ${st.notSure ? 'checked' : ''}><span class="p">Show the not sure groups</span><span class="n">${nf.format(notSureCount)}</span></label></div>
+    const [same, variants] = [true, false].map((main) => Object.keys(GROUP).filter((k) => !!GROUP[k].main === main).map(row).join(''));
+    pop.innerHTML = `<div class="popl"><div class="pophead">Duplicates</div>${same}<div class="pophead">Variants</div>${variants}</div>
       <div class="popf"><button class="linkbtn quiet" data-none>Clear</button><span class="grow"></span><button class="btn small" data-done>Done</button></div>`;
-    const sync = () => { b.classList.toggle('on', st.kinds.size > 0 || st.notSure); refilter(); };
+    const sync = () => { b.classList.toggle('on', st.kinds.size > 0); refilter(); };
     pop.querySelectorAll('[data-gkind]').forEach((c) => (c.onchange = () => { c.checked ? st.kinds.add(c.dataset.gkind) : st.kinds.delete(c.dataset.gkind); sync(); }));
-    $('#notSure', pop).onchange = (e) => {
-      st.notSure = e.target.checked;
-      if (!st.notSure) for (const k of Object.keys(GROUP)) if (!GROUP[k].main) st.kinds.delete(k);
-      kindPanel(b);
-      sync();
-    };
-    $('[data-none]', pop).onclick = () => { st.kinds.clear(); st.notSure = false; kindPanel(b); sync(); };
+    $('[data-none]', pop).onclick = () => { st.kinds.clear(); kindPanel(b); sync(); };
     $('[data-done]', pop).onclick = closePopover;
   });
-  $('#certPop', main).onclick = (e) => { e.stopPropagation(); kindPanel(e.currentTarget); };
+  $('#kindsPop', main).onclick = (e) => { e.stopPropagation(); kindPanel(e.currentTarget); };
   const viewPanel = (b) => openPanel(b, 420, (pop) => {
     const ign = r.groups.filter((g) => S.ignored.has(g.key));
     pop.innerHTML = `<div class="popl"><div class="pophead">Show</div>
@@ -1555,7 +1554,7 @@ function renderDupes(main) {
     const sure = groups.filter((g) => GROUP[g.kind].main);
     keepOne(sure, (g, ids) => pickByRules(g, ['suggested'], ids));
     list.redraw(); updateSel();
-    toast(`Sift’s pick stays in ${nf.format(sure.length)} sure group${sure.length === 1 ? '' : 's'}; the other shown files are selected.`);
+    toast(`Sift’s pick stays in ${nf.format(sure.length)} group${sure.length === 1 ? '' : 's'} of copies; the other shown files are selected.`);
   };
   const byQuery = (keepThem) => {
     const qt = searchTest(F.query);
@@ -1615,7 +1614,7 @@ const SLIDERS = [
   { sec: 'old', key: 'untouchedMonths', title: 'Unused for at least', desc: 'A file nobody opened or changed for this long counts as old.', min: 1, max: 36, toUi: (v) => v, fromUi: (u) => u, label: months },
   { sec: 'old', key: 'archiveMonths', title: 'Archives older than', desc: 'Zip, 7z and rar files older than this count as old, even if opened lately.', min: 1, max: 24, toUi: (v) => v, fromUi: (u) => u, label: months },
   { sec: 'dupes', key: 'minSize', title: 'Leave out files smaller than', desc: 'Tiny files are rarely worth the time.', min: 0, max: MIN_STEPS.length - 1, toUi: (v) => nearest(MIN_STEPS, v), fromUi: (u) => MIN_STEPS[u], label: (v) => (v ? size(v) : 'Include all') },
-  { sec: 'dupes', key: 'similar', title: 'Similar names: how alike', desc: 'How close two names must be to show as “similar names”. Lower finds more, and more that are not really the same.', min: 79, max: 99, toUi: (v) => (v ? v : 79), fromUi: (u) => (u === 79 ? 0 : u), label: (v) => (v ? v + '%' : 'Off') },
+  { sec: 'dupes', key: 'looseness', title: 'How loosely to match', desc: 'Tight shows only variants Sift is nearly certain of. Loose shows more, also names that are only alike, with more wrong matches between them.', min: 1, max: 5, toUi: (v) => v, fromUi: (u) => u, label: (v) => ['Tightest', 'Tight', 'Normal', 'Loose', 'Loosest'][v - 1] },
   { sec: 'files', key: 'maxSize', title: 'Leave out files larger than', desc: 'Skips very big files, like disk images, for both lists.', min: 0, max: MAX_STEPS.length - 1, toUi: (v) => nearest(MAX_STEPS, v), fromUi: (u) => MAX_STEPS[u], label: (v) => (v ? size(v) : 'No limit') },
 ];
 
@@ -1628,10 +1627,11 @@ const fromDateStr = (s, end) => (s ? Math.floor(new Date(s + (end ? 'T23:59:59' 
 function settingsHtml(j) {
   const st = j.settings;
   const sec = (title, rows) => `<div class="setsec"><h3>${title}</h3>${rows}</div>`;
-  const sl = (s) => SLIDERS.filter((x) => x.sec === s).map((it) => sliderRow(it, st[it.key])).join('');
+  const advanced = st.compare !== 'easy';
+  const sl = (s) => SLIDERS.filter((x) => x.sec === s && (advanced || x.key !== 'looseness')).map((it) => sliderRow(it, st[it.key])).join('');
   const kinds = Object.keys(GROUP).map((k) => `<label class="tgl" title="${esc(GROUP[k].tip)}"><input type="checkbox" class="check" data-kind="${k}" ${st.kinds[k] ? 'checked' : ''}>${GROUP[k].label}</label>`).join('');
   return (j.findOld ? sec('Old downloads', sl('old')) : '') +
-    (j.findDupes ? sec('Duplicates', sl('dupes') + `<div class="setting"><div class="t">Kinds to look for</div><div class="d">Which groups of duplicates to find. Copies and versions are the sure ones.</div><div class="ctl kinds">${kinds}</div></div>`) : '') +
+    (j.findDupes ? sec('Duplicates', sl('dupes') + (advanced ? `<div class="setting"><div class="t">Kinds to look for</div><div class="d">Which groups to find. Copies are the same file; the rest are variants.</div><div class="ctl kinds">${kinds}</div></div>` : '')) : '') +
     sec('Which files', sl('files') + `
       <div class="setting"><div class="t">Only files dated</div><div class="d">Leave empty for any date. Looks at the date modified or created.</div>
         <div class="ctl dates"><select data-set="dateBy" class="btn small" aria-label="Date to use"><option value="modified" ${st.dateBy === 'modified' ? 'selected' : ''}>Modified</option><option value="created" ${st.dateBy === 'created' ? 'selected' : ''}>Created</option></select>
@@ -1640,6 +1640,13 @@ function settingsHtml(j) {
         <div class="ctl"><input type="text" id="exts" class="txt" placeholder="All extensions" value="${esc(st.extensions.join(', '))}"></div></div>
       <div class="setting"><div class="t">Skip Windows system folders</div><div class="d">Leaves out Windows, Program Files, ProgramData and the Recycle Bin at a drive root.</div>
         <div class="ctl"><label class="tgl"><input type="checkbox" class="check" data-set="skipSystem" ${st.skipSystem ? 'checked' : ''}>Skip them</label></div></div>`);
+}
+
+// Under Duplicates: how hard to compare.
+function compareHtml(j) {
+  if (!j.findDupes) return '';
+  const choice = (value, label, text) => `<label class="tgl big"><input type="radio" class="check radio" name="compare" value="${value}" ${j.settings.compare === value ? 'checked' : ''}>${label}<small>${text}</small></label>`;
+  return `<div class="finds compare" role="radiogroup" aria-label="How to compare duplicates">${choice('easy', 'Easy', 'The same file twice, checked by MD5, whatever the name.')}${choice('advanced', 'Advanced', 'Easy, plus variants: other versions, formats and builds, and names that are alike.')}</div>`;
 }
 
 function folderRowsHtml(j) {
@@ -1690,7 +1697,7 @@ function scanAreaHtml() {
       <div class="bar ${pct == null ? 'busy' : ''}"><i style="width:${pct == null ? '' : pct + '%'}"></i></div>`;
   }
   const res = r.result;
-  const last = res ? `Last scan ${ago(res.finishedAt)} · ${nf.format(res.old.length)} old files · ${nf.format(res.groups.filter((g) => GROUP[g.kind].main).length)} groups of duplicates` : 'Not scanned yet';
+  const last = res ? `Last scan ${ago(res.finishedAt)} · ${nf.format(res.old.length)} old files · ${groupCounts(res.groups)}` : 'Not scanned yet';
   return `<div class="scanrow"><button class="btn primary big" id="scanBtn" ${active ? '' : 'disabled'}>${res ? 'Scan again' : 'Scan'}</button>
     <div class="scaninfo" title="${res ? esc(fullDate(res.finishedAt)) : ''}">${active ? esc(last) : 'Tick at least one folder above.'}</div>
     ${res ? '<button class="linkbtn" id="toResults">Go to Results ›</button>' : ''}</div>`;
@@ -1760,7 +1767,8 @@ function renderSetup(main) {
 
       <section class="card"><h2><span class="stepn">2</span>What to find</h2>
         <div class="finds"><label class="tgl big"><input type="checkbox" class="check" data-find="findOld" ${j.findOld ? 'checked' : ''}>Old downloads<small>Unused, installed already, unpacked, replaced by a newer version</small></label>
-          <label class="tgl big"><input type="checkbox" class="check" data-find="findDupes" ${j.findDupes ? 'checked' : ''}>Duplicates<small>The same file twice, versions, and files that are only alike</small></label></div>
+          <label class="tgl big"><input type="checkbox" class="check" data-find="findDupes" ${j.findDupes ? 'checked' : ''}>Duplicates<small>The same file twice, and variants of one thing</small></label></div>
+        <div id="compare">${compareHtml(j)}</div>
       </section>
 
       <section class="card"><h2><span class="stepn">3</span>Preset and settings</h2>
@@ -1877,10 +1885,21 @@ function renderSetup(main) {
     j[c.dataset.find] = c.checked;
     if (!j.findOld && !j.findDupes) { j[c.dataset.find] = true; c.checked = true; toast('A job has to look for at least one thing.'); return; }
     saveJob(j);
+    $('#compare', main).innerHTML = compareHtml(j);
+    wireCompare();
     $('#settings', main).innerHTML = settingsHtml(j);
     wireSettings();
     updatePresetState();
   }));
+  function wireCompare() {
+    main.querySelectorAll('[name=compare]').forEach((c) => (c.onchange = () => {
+      j.settings.compare = c.value;
+      $('#settings', main).innerHTML = settingsHtml(j);
+      wireSettings();
+      changed();
+    }));
+  }
+  wireCompare();
 
   // Preset
   const applyPreset = (p) => {
@@ -1963,8 +1982,8 @@ function selectedForAct() {
 
 const STRATEGIES = [['leave', 'Leave alone'], ['selected', 'As I selected'], ['folderOrder', 'Keep by folder order'], ['newest', 'Keep newest'], ['oldest', 'Keep oldest'], ['largest', 'Keep largest']];
 const LEVELS = [
-  { key: 'sure', label: 'Sure duplicates', desc: 'Copies and installer versions', opts: STRATEGIES, dupes: true, main: true },
-  { key: 'notSure', label: 'Not sure', desc: 'Same content under other names, same name, similar names', opts: STRATEGIES, dupes: true, main: false },
+  { key: 'sure', label: 'Same file', desc: 'Copies: the same content', opts: STRATEGIES, dupes: true, main: true },
+  { key: 'notSure', label: 'Variants', desc: 'Versions, same name, similar names', opts: STRATEGIES, dupes: true, main: false },
   { key: 'old', label: 'Old downloads', desc: 'Files that look like leftovers', opts: STRATEGIES.slice(0, 2), dupes: false },
 ];
 
@@ -2049,7 +2068,7 @@ function renderAct(main) {
   main.innerHTML = header('Act', 'Nothing happens until you press Go.', '<button class="btn" id="backToResults">‹ Results</button>') +
     topbarHtml(F, '', actions) + `
     <div class="actpanel">
-      <section><h3>What to do, per certainty</h3>${levels}</section>
+      <section><h3>What to do, per kind</h3>${levels}</section>
       <section><h3>The files that go</h3>
         <label class="tgl"><input type="radio" class="check radio" name="removal" value="recycle" ${A.removal === 'recycle' ? 'checked' : ''}>Recycle Bin <span class="muted">(you can put them back)</span></label>
         <div><label class="tgl"><input type="radio" class="check radio" name="removal" value="move" ${A.removal === 'move' ? 'checked' : ''}>Move to a folder</label>

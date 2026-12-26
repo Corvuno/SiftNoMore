@@ -1,31 +1,50 @@
-//! Finding duplicates: byte-for-byte the same, copies by name ("setup (1).exe"), versions of the
-//! same thing, the same name in different folders, and names that are nearly the same.
+//! Finding duplicates. Copies are byte for byte the same, whatever the name. Variants are one
+//! thing in different shapes: the same name with other content, other versions, formats, builds
+//! or wording, and names that are nearly the same.
 
-use crate::model::{FileEntry, Group, GroupKind};
-use crate::names::{self, CopyMark, NameParts};
+use crate::model::{FileEntry, Group, GroupKind, Why};
+use crate::names::{self, CopyMark, Family, Identity, NameParts};
 use md5::{Digest, Md5};
 use rayon::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+/// How far apart two names may be and still be alike. Each step includes the ones before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Alike {
+    Off,
+    /// One word with a typing slip in it.
+    Slip,
+    /// One word more.
+    ExtraWord,
+    /// One other word; the only step that needs no like size or shared site.
+    OtherWord,
+}
 
 #[derive(Debug, Clone)]
 pub struct DupeSettings {
     /// Files smaller than this are left out of duplicates.
     pub min_size: u64,
-    /// How alike two names must be to count as "similar", in percent. 0 turns it off.
-    pub similar: u32,
-    /// Read file contents to find copies and same-content groups. Off when only names are
-    /// needed (versions of installers, same name).
+    /// How far apart names may be and still count as alike.
+    pub alike: Alike,
+    /// Only variants with a version, size or download site behind the name.
+    pub strong_only: bool,
+    /// Read file contents to find copies. Off when only names are needed (versions of
+    /// installers).
     pub read_content: bool,
+    /// Look for variants too.
+    pub variants: bool,
 }
 
 impl Default for DupeSettings {
     fn default() -> Self {
         DupeSettings {
             min_size: 1024,
-            similar: 95,
+            alike: Alike::Slip,
+            strong_only: false,
             read_content: true,
+            variants: true,
         }
     }
 }
@@ -290,30 +309,310 @@ const COMMON_NAMES: &[&str] = &[
     "document.pdf",
 ];
 
-fn newest(files: &[FileEntry], ids: &[u32]) -> u32 {
-    *ids.iter()
-        .max_by_key(|&&i| {
-            (
-                files[i as usize].modified,
-                std::cmp::Reverse(files[i as usize].path.len()),
-            )
+/// Words that say so little that two files named only by them need more to be variants.
+const GENERIC: &[&str] = &[
+    "update", "patch", "client", "driver", "image", "document", "download", "file", "data", "test",
+    "scan", "app", "game", "launcher",
+];
+
+/// Download places shared by everyone: there the host alone says nothing.
+const SHARED_HOSTS: &[&str] = &[
+    "github.com",
+    "githubusercontent.com",
+    "gitlab.com",
+    "sourceforge.net",
+    "nexusmods.com",
+    "drive.google.com",
+    "googleusercontent.com",
+    "mediafire.com",
+    "mega.nz",
+    "dropbox.com",
+    "discordapp.com",
+    "discordapp.net",
+    "archive.org",
+];
+
+/// The places a file was downloaded from, out of the addresses Windows recorded
+/// ("Page: https://..." and "File: https://..."): the host, or on a shared host the host and
+/// the first two parts of the path.
+fn places_of(detail: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in detail.lines() {
+        let Some((_, url)) = line.split_once("://") else {
+            continue;
+        };
+        let url = url.split(['?', '#']).next().unwrap_or("").to_lowercase();
+        let mut parts = url.split('/');
+        let host = parts.next().unwrap_or("").rsplit('@').next().unwrap_or("");
+        let host = host.split(':').next().unwrap_or("");
+        let host = host.strip_prefix("www.").unwrap_or(host);
+        if host.is_empty() {
+            continue;
+        }
+        let shared = SHARED_HOSTS.iter().any(|h| {
+            host.strip_suffix(h)
+                .is_some_and(|sub| sub.is_empty() || sub.ends_with('.'))
+        });
+        if !shared {
+            out.push(host.to_string());
+            continue;
+        }
+        let path: Vec<&str> = parts.filter(|p| !p.is_empty()).take(2).collect();
+        if path.len() == 2 {
+            out.push(format!("{host}/{}", path.join("/")));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Download places, read only for the files that are asked about, once each.
+struct Places<'a> {
+    files: &'a [FileEntry],
+    origin: &'a dyn Fn(&FileEntry) -> Option<String>,
+    read: HashMap<u32, Vec<String>>,
+}
+
+impl Places<'_> {
+    fn of(&mut self, id: u32) -> &[String] {
+        let (files, origin) = (self.files, self.origin);
+        self.read.entry(id).or_insert_with(|| {
+            origin(&files[id as usize])
+                .map(|d| places_of(&d))
+                .unwrap_or_default()
         })
-        .unwrap()
+    }
+
+    /// The files by download place.
+    fn by_place(&mut self, ids: &[u32]) -> HashMap<String, Vec<u32>> {
+        let mut out: HashMap<String, Vec<u32>> = HashMap::new();
+        for &id in ids {
+            for p in self.of(id) {
+                out.entry(p.clone()).or_default().push(id);
+            }
+        }
+        out
+    }
 }
 
-fn group_label(files: &[FileEntry], id: u32) -> String {
-    files[id as usize].name.clone()
+/// The smaller file is at least three quarters of the larger.
+fn like_size(a: u64, b: u64) -> bool {
+    a.min(b) as u128 * 4 >= a.max(b) as u128 * 3
 }
 
-/// Two names are a numbered series (IMG_0001, IMG_0002; Chapter 2, Chapter 3), not duplicates,
-/// when they are the same once their digits are taken out.
-fn only_digits_differ(a: &str, b: &str) -> bool {
-    let strip = |s: &str| {
-        s.chars()
-            .filter(|c| !c.is_ascii_digit())
-            .collect::<String>()
+/// How two files came to be linked.
+const SAME_NAME: u8 = 1;
+const SAME_THING: u8 = 2;
+const ALIKE: u8 = 4;
+
+/// Names that are only alike never make a cluster of more files than this.
+const MAX_ALIKE: u32 = 12;
+
+/// Union-find over the files: each ends up in at most one cluster of variants.
+struct Clusters {
+    parent: Vec<u32>,
+    size: Vec<u32>,
+    how: Vec<u8>,
+}
+
+impl Clusters {
+    fn new(n: usize) -> Self {
+        Clusters {
+            parent: (0..n as u32).collect(),
+            size: vec![1; n],
+            how: vec![0; n],
+        }
+    }
+
+    fn root(&mut self, mut i: u32) -> u32 {
+        while self.parent[i as usize] != i {
+            self.parent[i as usize] = self.parent[self.parent[i as usize] as usize];
+            i = self.parent[i as usize];
+        }
+        i
+    }
+
+    fn size_of(&mut self, i: u32) -> u32 {
+        let root = self.root(i);
+        self.size[root as usize]
+    }
+
+    fn link(&mut self, a: u32, b: u32, how: u8) {
+        self.how[a as usize] |= how;
+        self.how[b as usize] |= how;
+        let (ra, rb) = (self.root(a), self.root(b));
+        if ra != rb {
+            self.parent[ra as usize] = rb;
+            self.size[rb as usize] += self.size[ra as usize];
+        }
+    }
+
+    fn link_all(&mut self, ids: &[u32], how: u8) {
+        for w in ids.windows(2) {
+            self.link(w[0], w[1], how);
+        }
+    }
+
+    /// Links the files of one bucket that have a like size or a shared download place.
+    fn link_supported(&mut self, ids: &[u32], places: &mut Places, how: u8) {
+        let files = places.files;
+        let mut by_size = ids.to_vec();
+        by_size.sort_by_key(|&i| files[i as usize].size);
+        for w in by_size.windows(2) {
+            if like_size(files[w[0] as usize].size, files[w[1] as usize].size) {
+                self.link(w[0], w[1], how);
+            }
+        }
+        for same in places.by_place(ids).values() {
+            self.link_all(same, how);
+        }
+    }
+
+    /// The same between two buckets: only pairs with one file from each.
+    fn link_across(&mut self, a: &[u32], b: &[u32], places: &mut Places, how: u8) {
+        let files = places.files;
+        let size = |i: u32| files[i as usize].size;
+        let mut all: Vec<(u32, usize)> = a
+            .iter()
+            .map(|&i| (i, 0))
+            .chain(b.iter().map(|&i| (i, 1)))
+            .collect();
+        all.sort_by_key(|&(i, _)| size(i));
+        // Each file is tied to the nearest smaller and nearest larger one of the other bucket,
+        // so every file with a partner of a like size is linked without trying every pair.
+        for _ in 0..2 {
+            let mut last: [Option<u32>; 2] = [None, None];
+            for &(i, side) in &all {
+                if let Some(j) = last[1 - side] {
+                    if like_size(size(i), size(j)) {
+                        self.link(i, j, how);
+                    }
+                }
+                last[side] = Some(i);
+            }
+            all.reverse();
+        }
+        let mine: HashMap<String, Vec<u32>> = places.by_place(a);
+        for (place, theirs) in places.by_place(b) {
+            if let Some(mine) = mine.get(&place) {
+                self.link_all(mine, how);
+                self.link_all(&theirs, how);
+                self.link(mine[0], theirs[0], how);
+            }
+        }
+    }
+}
+
+/// Words that set files of a series apart: "Payslip January", "Payslip February".
+const SERIES_WORDS: &[&str] = &[
+    "january",
+    "february",
+    "march",
+    "april",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "januari",
+    "februari",
+    "maart",
+    "juni",
+    "juli",
+    "augustus",
+    "oktober",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "maandag",
+    "dinsdag",
+    "woensdag",
+    "donderdag",
+    "vrijdag",
+    "zaterdag",
+    "zondag",
+];
+
+/// Names Windows and phones number by themselves: "Screenshot (12)" is no copy of (13).
+const NUMBERED_NAMES: &[&str] = &[
+    "screenshot",
+    "schermafbeelding",
+    "schermopname",
+    "screen recording",
+    "scan",
+    "image",
+    "afbeelding",
+    "photo",
+    "foto",
+    "img",
+    "picture",
+    "untitled",
+    "naamloos",
+    "unnamed",
+];
+
+/// How far apart two names are, or None when they are not alike at all. Their numbers must be
+/// the same: other numbers make a series (Chapter 2, Chapter 3), not variants.
+fn how_alike(a: &str, b: &str) -> Option<Alike> {
+    let numbers = |s: &str| -> Vec<String> {
+        s.split(|c: char| !c.is_ascii_digit())
+            .filter(|n| !n.is_empty())
+            .map(String::from)
+            .collect()
     };
-    strip(a) == strip(b)
+    let (na, nb) = (numbers(a), numbers(b));
+    if na != nb {
+        // One year more is a word more: "CV", "CV 2024".
+        let (short, long) = if na.len() < nb.len() { (a, b) } else { (b, a) };
+        let rest = long
+            .strip_prefix(short)
+            .map(|r| r.trim_matches([' ', '-', '_', '.', '(', ')']));
+        let year = rest.is_some_and(|r| r.len() == 4 && matches!(r.get(..2), Some("19" | "20")));
+        return (year && na.len().abs_diff(nb.len()) == 1).then_some(Alike::ExtraWord);
+    }
+    let words = |s: &str| -> Vec<String> {
+        s.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(String::from)
+            .collect()
+    };
+    let (mut left, mut right) = (words(a), words(b));
+    left.retain(|w| match right.iter().position(|x| x == w) {
+        Some(i) => {
+            right.remove(i);
+            false
+        }
+        None => true,
+    });
+    let telling = |w: &String| w.chars().count() >= 3 && !SERIES_WORDS.contains(&w.as_str());
+    match (left.as_slice(), right.as_slice()) {
+        ([], []) => Some(Alike::Slip),
+        ([w], []) | ([], [w]) if telling(w) => Some(Alike::ExtraWord),
+        ([v], [w]) if telling(v) && telling(w) => {
+            let long = v.chars().count().min(w.chars().count()) >= 5;
+            // Two slips when the word at least starts the same: "italy", "italia".
+            let allowed = if v.chars().take(3).eq(w.chars().take(3)) {
+                2
+            } else {
+                1
+            };
+            if long && strsim::damerau_levenshtein(v, w) <= allowed {
+                Some(Alike::Slip)
+            } else if words(a).len() > 2 {
+                Some(Alike::OtherWord)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }
 
 pub fn find(
@@ -321,255 +620,340 @@ pub fn find(
     settings: &DupeSettings,
     cache: &mut HashCache,
     h: &Hashing,
+    origin: &dyn Fn(&FileEntry) -> Option<String>,
 ) -> (Vec<Group>, u64) {
-    let parts: Vec<NameParts> = files.iter().map(|f| names::parse(&f.name)).collect();
-    let mark = |i: u32| parts[i as usize].mark;
-    let big_enough = |f: &FileEntry| f.size >= settings.min_size;
-
+    let parts: Vec<NameParts> = files.par_iter().map(|f| names::parse(&f.name)).collect();
     let mut groups: Vec<Group> = Vec::new();
 
-    // What a person calls a duplicate: the same bytes AND the same name, where the name may
-    // carry a copy mark ("setup.exe", "setup (1).exe", "setup - Copy.exe"). Same bytes under
-    // unrelated names, or the same name with other bytes, are shown apart as "not sure".
-    let base_key = |i: u32| {
-        (
-            parts[i as usize].base.as_str(),
-            parts[i as usize].ext.as_str(),
-        )
-    };
-    let original_first = |i: &u32| {
-        let f = &files[*i as usize];
-        (
-            !f.kept,
-            mark(*i) != CopyMark::None,
-            f.modified,
-            f.path.len(),
-        )
-    };
-
-    // 1. Copies: same content, same name. 2. Same content under other names.
     let (exact, hashed) = if settings.read_content {
         same_content(files, settings.min_size, cache, h)
     } else {
         (Vec::new(), 0)
     };
-    let mut exact_of: HashMap<u32, usize> = HashMap::new();
+    let mut content_of: HashMap<u32, usize> = HashMap::new();
     for (gi, (g, md5)) in exact.iter().enumerate() {
         for &id in g {
-            exact_of.insert(id, gi);
+            content_of.insert(id, gi);
         }
-        let mut by_name: HashMap<(&str, &str), Vec<u32>> = HashMap::new();
-        for &id in g {
-            by_name.entry(base_key(id)).or_default().push(id);
-        }
-        for ids in by_name.values().filter(|ids| ids.len() >= 2) {
-            let suggested = *ids.iter().min_by_key(|i| original_first(i)).unwrap();
-            groups.push(Group {
-                kind: GroupKind::Copies,
-                files: ids.clone(),
-                suggested,
-                label: group_label(files, suggested),
-                fingerprint: Some(md5.clone()),
-                key: String::new(),
-                folder_pick: None,
-            });
-        }
-        if by_name.len() == 1 {
-            continue;
-        }
-        {
-            let suggested = *g.iter().min_by_key(|i| original_first(i)).unwrap();
-            groups.push(Group {
-                kind: GroupKind::SameContent,
-                files: g.clone(),
-                suggested,
-                label: group_label(files, suggested),
-                fingerprint: Some(md5.clone()),
-                key: String::new(),
-                folder_pick: None,
-            });
-        }
-    }
-    // A name-based group that is wholly one same-content group says nothing new.
-    let covered = |ids: &[u32]| -> bool {
-        let first = exact_of.get(&ids[0]);
-        first.is_some() && ids.iter().all(|i| exact_of.get(i) == first)
-    };
-
-    // 3. Versions of one installer: same program, different version numbers.
-    let mut by_product: HashMap<(&str, &str), Vec<u32>> = HashMap::new();
-    for f in files
-        .iter()
-        .filter(|f| big_enough(f) && f.kind == crate::model::Kind::Installer)
-    {
-        let p = &parts[f.id as usize];
-        if let (Some(prod), Some(_)) = (&p.product, &p.version) {
-            by_product
-                .entry((prod.as_str(), p.ext.as_str()))
-                .or_default()
-                .push(f.id);
-        }
-    }
-    let mut versioned: HashSet<u32> = HashSet::new();
-    for ((prod, _), ids) in &by_product {
-        let distinct: HashSet<&Vec<u64>> = ids
+        // The one to keep: not on the way out, without a copy mark, the oldest original.
+        let suggested = *g
             .iter()
-            .map(|&i| parts[i as usize].version.as_ref().unwrap())
-            .collect();
-        if distinct.len() < 2 || covered(ids) {
-            continue;
-        }
-        let mut ids = ids.clone();
-        ids.sort();
-        let suggested = *ids
-            .iter()
-            .max_by(|&&a, &&b| {
-                let va = parts[a as usize].version.as_ref().unwrap();
-                let vb = parts[b as usize].version.as_ref().unwrap();
-                names::cmp_version(va, vb)
-                    .then(mark(b).cmp(&mark(a)))
-                    .then(files[a as usize].modified.cmp(&files[b as usize].modified))
+            .min_by_key(|&&i| {
+                let f = &files[i as usize];
+                (
+                    !f.kept,
+                    parts[i as usize].mark != CopyMark::None,
+                    f.modified,
+                    f.path.len(),
+                )
             })
             .unwrap();
-        versioned.extend(ids.iter().copied());
-        groups.push(Group {
-            kind: GroupKind::Versions,
-            files: ids,
+        let mut group = Group::new(
+            GroupKind::Copies,
+            g.clone(),
             suggested,
-            label: prod.to_string(),
-            fingerprint: None,
-            key: String::new(),
-            folder_pick: None,
-        });
+            files[suggested as usize].name.clone(),
+        );
+        group.fingerprint = Some(md5.clone());
+        groups.push(group);
     }
 
-    // 4. The same name (copy marks aside) with other content: "report.docx" here and there, or
-    //    "report (1).docx" that was changed later.
+    if settings.variants && !h.cancel.load(Ordering::Relaxed) {
+        groups.extend(variants(files, &parts, settings, &content_of, origin));
+    }
+
+    groups.sort_by(|a, b| {
+        (
+            a.kind != GroupKind::Copies,
+            !a.strong,
+            a.kind,
+            &a.label,
+            &a.files,
+        )
+            .cmp(&(
+                b.kind != GroupKind::Copies,
+                !b.strong,
+                b.kind,
+                &b.label,
+                &b.files,
+            ))
+    });
+    (groups, hashed)
+}
+
+fn variants(
+    files: &[FileEntry],
+    parts: &[NameParts],
+    settings: &DupeSettings,
+    content_of: &HashMap<u32, usize>,
+    origin: &dyn Fn(&FileEntry) -> Option<String>,
+) -> Vec<Group> {
+    let ids: Vec<Identity> = files.par_iter().map(|f| names::identity(&f.name)).collect();
+    let mark = |i: u32| parts[i as usize].mark;
+    let base_key = |i: u32| {
+        let p = &parts[i as usize];
+        (p.base.as_str(), p.ext.as_str())
+    };
+    let common = |i: u32| {
+        let (base, ext) = base_key(i);
+        COMMON_NAMES.iter().any(|c| {
+            if ext.is_empty() {
+                *c == base
+            } else {
+                c.strip_suffix(ext).and_then(|c| c.strip_suffix('.')) == Some(base)
+            }
+        })
+    };
+    let mut places = Places {
+        files,
+        origin,
+        read: HashMap::new(),
+    };
+    let mut clusters = Clusters::new(files.len());
+    let big_enough = || files.iter().filter(|f| f.size >= settings.min_size);
+
+    // A. The same name (copy marks aside): "report.docx" here and there, or "report (1).docx"
+    //    that was changed later.
     let mut by_base: HashMap<(&str, &str), Vec<u32>> = HashMap::new();
-    for f in files.iter().filter(|f| big_enough(f)) {
-        let p = &parts[f.id as usize];
-        if p.base.chars().count() >= 2 {
-            by_base
-                .entry((p.base.as_str(), p.ext.as_str()))
+    for f in big_enough() {
+        if parts[f.id as usize].base.chars().count() >= 2 {
+            by_base.entry(base_key(f.id)).or_default().push(f.id);
+        }
+    }
+    // A bare trailing number ("report 2") only counts as a copy mark when the unnumbered name is
+    // there too; otherwise "Chapter 2" and "Chapter 3" would be one name.
+    for members in by_base.values_mut() {
+        let has_original = members.iter().any(|&i| mark(i) == CopyMark::None);
+        members.retain(|&i| mark(i) != CopyMark::Weak || has_original);
+    }
+    for members in by_base.values() {
+        if members.len() < 2 {
+            continue;
+        }
+        let dir = |i: u32| files[i as usize].dir.to_lowercase();
+        let first = dir(members[0]);
+        if members
+            .iter()
+            .all(|&i| mark(i) == CopyMark::None && dir(i) == first)
+        {
+            continue;
+        }
+        if NUMBERED_NAMES.contains(&base_key(members[0]).0)
+            && members.iter().all(|&i| mark(i) != CopyMark::None)
+        {
+            continue;
+        }
+        if common(members[0]) {
+            // "setup.exe" says nothing, unless both came from the same place.
+            for same in places.by_place(members).values() {
+                clusters.link_all(same, SAME_NAME);
+            }
+        } else {
+            clusters.link_all(members, SAME_NAME);
+        }
+    }
+
+    // B. The same thing under another name: other version, format, build or wording.
+    let mut by_identity: HashMap<(&Family, &str), Vec<u32>> = HashMap::new();
+    for f in big_enough() {
+        let i = &ids[f.id as usize];
+        if !i.key.is_empty() && !common(f.id) {
+            by_identity
+                .entry((&i.family, i.key.as_str()))
                 .or_default()
                 .push(f.id);
         }
     }
-    let mut in_same_name: HashSet<u32> = HashSet::new();
-    for ids in by_base.values() {
-        if ids.len() < 2 || ids.len() > 12 {
+    for ((_, key), members) in &by_identity {
+        if members.iter().all(|&i| base_key(i) == base_key(members[0])) {
             continue;
         }
-        let name = files[ids[0] as usize].name.to_lowercase();
-        if COMMON_NAMES.contains(&name.as_str()) {
-            continue;
+        if key.split(' ').all(|w| GENERIC.contains(&w)) {
+            clusters.link_supported(members, &mut places, SAME_THING);
+        } else {
+            clusters.link_all(members, SAME_THING);
         }
-        let has_original = ids.iter().any(|&i| mark(i) == CopyMark::None);
-        // A bare trailing number ("report 2") only counts as a copy mark when the unnumbered
-        // name is there too; otherwise "Chapter 2" and "Chapter 3" would be one name.
-        let mut members: Vec<u32> = ids
-            .iter()
-            .copied()
-            .filter(|&i| mark(i) != CopyMark::Weak || has_original)
-            .collect();
-        if members.len() < 2 || covered(&members) {
-            continue;
-        }
-        let dirs: HashSet<String> = members
-            .iter()
-            .map(|&i| files[i as usize].dir.to_lowercase())
-            .collect();
-        let marked = members.iter().any(|&i| mark(i) != CopyMark::None);
-        if dirs.len() < 2 && !marked {
-            continue;
-        }
-        members.sort();
-        let suggested = newest(files, &members);
-        in_same_name.extend(members.iter().copied());
-        groups.push(Group {
-            kind: GroupKind::SameName,
-            label: group_label(files, suggested),
-            files: members,
-            suggested,
-            fingerprint: None,
-            key: String::new(),
-            folder_pick: None,
-        });
     }
 
-    // 5. Nearly the same name. Names are sorted so alike ones sit close together, and each is
+    // C. Nearly the same name. Names are sorted so alike ones sit close together, and each is
     //    compared with a few neighbours only: that keeps it fast with very many files.
-    if settings.similar > 0 {
-        let threshold = settings.similar.min(100) as f64 / 100.0;
+    if settings.alike > Alike::Off {
         let mut bases: Vec<(&str, &str)> = by_base
-            .keys()
-            .filter(|(b, _)| b.chars().count() >= 4)
-            .copied()
+            .iter()
+            .filter(|((b, _), m)| b.chars().count() >= 4 && !m.is_empty() && !common(m[0]))
+            .map(|(k, _)| *k)
             .collect();
         bases.sort_by(|a, b| a.1.cmp(b.1).then(a.0.cmp(b.0)));
-        let mut parent: Vec<usize> = (0..bases.len()).collect();
-        fn find_root(p: &mut [usize], mut i: usize) -> usize {
-            while p[i] != i {
-                p[i] = p[p[i]];
-                i = p[i];
-            }
-            i
-        }
         const WINDOW: usize = 12;
-        for i in 0..bases.len() {
-            for j in (i + 1)..bases.len().min(i + 1 + WINDOW) {
-                if bases[i].1 != bases[j].1 {
-                    break;
-                }
-                let (a, b) = (bases[i].0, bases[j].0);
-                if only_digits_differ(a, b) {
-                    continue;
-                }
-                if strsim::jaro_winkler(a, b) >= threshold {
-                    let (ra, rb) = (find_root(&mut parent, i), find_root(&mut parent, j));
-                    if ra != rb {
-                        parent[ra] = rb;
-                    }
-                }
-            }
-        }
-        let mut clusters: HashMap<usize, Vec<usize>> = HashMap::new();
-        for i in 0..bases.len() {
-            let r = find_root(&mut parent, i);
-            clusters.entry(r).or_default().push(i);
-        }
-        for members in clusters.values().filter(|m| m.len() >= 2 && m.len() <= 8) {
-            let mut ids: Vec<u32> = members
-                .iter()
-                .flat_map(|&bi| by_base.get(&bases[bi]).cloned().unwrap_or_default())
-                .collect();
-            // Already told as copies or versions: nothing new to say.
-            if ids
-                .iter()
-                .all(|i| in_same_name.contains(i) || versioned.contains(i))
-                || covered(&ids)
-            {
+        let mut pairs: Vec<(Alike, usize, usize)> = (0..bases.len())
+            .into_par_iter()
+            .flat_map_iter(|i| {
+                let bases = &bases;
+                ((i + 1)..bases.len().min(i + 1 + WINDOW))
+                    .take_while(move |&j| bases[i].1 == bases[j].1)
+                    .filter_map(move |j| Some((how_alike(bases[i].0, bases[j].0)?, i, j)))
+            })
+            .filter(|(alike, _, _)| *alike <= settings.alike)
+            .collect();
+        // Closest first, so a looser setting only ever adds to what a tighter one finds.
+        pairs.sort_unstable();
+        // The loosest step goes over them once more, without asking for a size or site.
+        let loosest = settings.alike == Alike::OtherWord;
+        let supported = pairs.iter().filter(|p| p.0 < Alike::OtherWord);
+        let rest = pairs.iter().filter(|_| loosest);
+        let passes = supported.map(|p| (p, true)).chain(rest.map(|p| (p, false)));
+        for (&(_, i, j), needs_support) in passes {
+            let (left, right) = (&by_base[&bases[i]], &by_base[&bases[j]]);
+            // Alike to alike to alike could tie half a folder together; past this it stops.
+            if clusters.size_of(left[0]) + clusters.size_of(right[0]) > MAX_ALIKE {
                 continue;
             }
-            if ids.len() > 12 {
-                continue;
+            if needs_support {
+                clusters.link_across(left, right, &mut places, ALIKE);
+            } else {
+                clusters.link_all(&[left[0], right[0]], ALIKE);
             }
-            ids.sort();
-            let suggested = newest(files, &ids);
-            groups.push(Group {
-                kind: GroupKind::SimilarName,
-                label: group_label(files, suggested),
-                files: ids,
-                suggested,
-                fingerprint: None,
-                key: String::new(),
-                folder_pick: None,
-            });
         }
     }
 
-    groups.sort_by(|a, b| a.kind.cmp(&b.kind).then(a.label.cmp(&b.label)));
-    (groups, hashed)
+    let mut members: HashMap<u32, Vec<u32>> = HashMap::new();
+    for i in 0..files.len() as u32 {
+        if clusters.how[i as usize] != 0 {
+            members.entry(clusters.root(i)).or_default().push(i);
+        }
+    }
+    let mut out = Vec::new();
+    for group in members.into_values() {
+        let how = group
+            .iter()
+            .fold(0, |all, &i| all | clusters.how[i as usize]);
+        let content = content_of.get(&group[0]);
+        if group.len() < 2
+            || content.is_some() && group.iter().all(|i| content_of.get(i) == content)
+        {
+            continue;
+        }
+        // Dozens of like-named pictures or unknown files are a program's own, not variants.
+        if how == SAME_NAME
+            && group.len() > 12
+            && matches!(
+                ids[group[0] as usize].family,
+                Family::Image | Family::Other(_)
+            )
+        {
+            continue;
+        }
+        let found = describe(files, parts, &ids, group, how, &mut places);
+        if found.strong || !settings.strong_only {
+            out.push(found);
+        }
+    }
+    out
+}
+
+/// Says of a cluster what kind it is, why its files belong together and which one to suggest.
+fn describe(
+    files: &[FileEntry],
+    parts: &[NameParts],
+    ids: &[Identity],
+    group: Vec<u32>,
+    how: u8,
+    places: &mut Places,
+) -> Group {
+    let file = |i: u32| &files[i as usize];
+    let id = |i: u32| &ids[i as usize];
+    let first = group[0];
+    let differs = |same: &dyn Fn(u32) -> bool| group.iter().any(|&i| !same(i));
+
+    let versions: Vec<&Vec<u64>> = group
+        .iter()
+        .filter_map(|&i| id(i).version.as_ref())
+        .collect();
+    let versioned = versions
+        .iter()
+        .any(|v| names::cmp_version(v, versions[0]) != std::cmp::Ordering::Equal);
+    let one_name = !differs(&|i| {
+        parts[i as usize].base == parts[first as usize].base
+            && parts[i as usize].ext == parts[first as usize].ext
+    });
+    let kind = if versioned {
+        GroupKind::Versions
+    } else if one_name {
+        GroupKind::SameName
+    } else {
+        GroupKind::SimilarName
+    };
+
+    let mut sizes: Vec<u64> = group.iter().map(|&i| file(i).size).collect();
+    sizes.sort_unstable();
+    let some_size = sizes.windows(2).any(|w| like_size(w[0], w[1]));
+    let every_size = like_size(sizes[0], sizes[sizes.len() - 1]);
+    let by_place = places.by_place(&group);
+    let some_place = by_place.values().any(|v| v.len() > 1);
+    let every_place = by_place.values().any(|v| v.len() == group.len());
+
+    // One identity worded in two ways: word order, or "final" and the like.
+    let mut wording: HashMap<&str, &str> = HashMap::new();
+    let reworded = group
+        .iter()
+        .any(|&i| *wording.entry(&id(i).key).or_insert(&id(i).wording) != id(i).wording.as_str());
+
+    let why = [
+        (how & SAME_NAME != 0, Why::SameName),
+        (versioned, Why::Version),
+        (differs(&|i| id(i).build == id(first).build), Why::Build),
+        (
+            differs(&|i| file(i).ext.eq_ignore_ascii_case(&file(first).ext)),
+            Why::Format,
+        ),
+        (how & SAME_THING != 0 && reworded, Why::Wording),
+        (how & ALIKE != 0, Why::Alike),
+        (every_size, Why::Size),
+        (every_place, Why::Site),
+    ]
+    .into_iter()
+    .filter_map(|(yes, why)| yes.then_some(why))
+    .collect();
+
+    // Highest version, else newest.
+    // For documents and the like the date says more: "Thesis final" comes after "Thesis v3".
+    let by_number = id(first).family == Family::Software;
+    let rank = |a: &u32, b: &u32| {
+        let by_version = match (&id(*a).version, &id(*b).version) {
+            (Some(x), Some(y)) if by_number => names::cmp_version(x, y),
+            _ if !by_number => std::cmp::Ordering::Equal,
+            (x, y) => x.is_some().cmp(&y.is_some()),
+        };
+        by_version
+            .then(file(*a).modified.cmp(&file(*b).modified))
+            .then(parts[*b as usize].mark.cmp(&parts[*a as usize].mark))
+            .then(file(*b).path.len().cmp(&file(*a).path.len()))
+    };
+    let mut newest_first = group.clone();
+    if versioned {
+        newest_first.sort_by(|a, b| rank(b, a));
+    }
+    let suggested = if versioned {
+        newest_first[0]
+    } else {
+        *group
+            .iter()
+            .max_by_key(|&&i| (file(i).modified, std::cmp::Reverse(file(i).path.len())))
+            .unwrap()
+    };
+    let label = if versioned && !id(suggested).words.is_empty() {
+        id(suggested).words.clone()
+    } else {
+        file(suggested).name.clone()
+    };
+
+    let mut out = Group::new(kind, group, suggested, label);
+    out.why = why;
+    out.strong = how & (SAME_NAME | SAME_THING) != 0 && (some_size || some_place || versioned);
+    if versioned {
+        out.newest_first = newest_first;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -618,7 +1002,11 @@ mod tests {
             progress: &|_, _| {},
             fresh: None,
         };
-        find(&f.files, &s, &mut HashCache::new(), &h).0
+        find(&f.files, &s, &mut HashCache::new(), &h, &no_origin).0
+    }
+
+    fn no_origin(_: &FileEntry) -> Option<String> {
+        None
     }
 
     fn names_of(f: &Fixture, g: &Group) -> Vec<String> {
@@ -630,8 +1018,10 @@ mod tests {
 
     const S: DupeSettings = DupeSettings {
         min_size: 1,
-        similar: 90,
+        alike: Alike::Slip,
+        strong_only: false,
         read_content: true,
+        variants: true,
     };
 
     #[test]
@@ -647,20 +1037,16 @@ mod tests {
             ("e/notes2.txt", b"hello", 20),
         ]);
         let g = run(&f, S);
-        // Same bytes and the same name (copy mark aside): a duplicate.
+        // Same bytes: a duplicate, whatever the names.
         let copies: Vec<&Group> = g.iter().filter(|g| g.kind == GroupKind::Copies).collect();
-        assert_eq!(copies.len(), 1);
-        assert_eq!(copies[0].files, vec![0, 1]);
-        assert!(copies[0].fingerprint.is_some());
+        assert_eq!(copies.len(), 2);
+        let movie = copies.iter().find(|g| g.files.contains(&0)).unwrap();
+        assert_eq!(movie.files, vec![0, 1]);
+        assert!(movie.fingerprint.is_some());
         // The one without "(1)" is kept, even though it is newer.
-        assert_eq!(copies[0].suggested, 0);
-        // Same bytes, unrelated names: shown apart as "not sure", never as a copy.
-        let other: Vec<&Group> = g
-            .iter()
-            .filter(|g| g.kind == GroupKind::SameContent)
-            .collect();
-        assert_eq!(other.len(), 1);
-        assert_eq!(names_of(&f, other[0]), vec!["notes.txt", "notes2.txt"]);
+        assert_eq!(movie.suggested, 0);
+        let notes = copies.iter().find(|g| g.files.contains(&3)).unwrap();
+        assert_eq!(names_of(&f, notes), vec!["notes.txt", "notes2.txt"]);
         // film.mkv differs further on: in no content group.
         assert!(!g
             .iter()
@@ -676,15 +1062,9 @@ mod tests {
             ("0.9.5 ValheimPlus Windows Client-4.zip", b"same-bytes", 3),
         ]);
         let g = run(&f, S);
-        let copies: Vec<&Group> = g.iter().filter(|g| g.kind == GroupKind::Copies).collect();
-        assert_eq!(copies.len(), 1);
-        assert_eq!(copies[0].files, vec![0, 1]);
-        let other: Vec<&Group> = g
-            .iter()
-            .filter(|g| g.kind == GroupKind::SameContent)
-            .collect();
-        assert_eq!(other.len(), 1);
-        assert_eq!(other[0].files, vec![0, 1, 2]);
+        assert_eq!(g.len(), 1, "{g:?}");
+        assert_eq!(g[0].kind, GroupKind::Copies);
+        assert_eq!(g[0].files, vec![0, 1, 2]);
     }
 
     #[test]
@@ -697,13 +1077,13 @@ mod tests {
             fresh: None,
         };
         let mut cache = HashCache::new();
-        let (g, _) = find(&f.files, &S, &mut cache, &h);
+        let (g, _) = find(&f.files, &S, &mut cache, &h, &no_origin);
         assert_eq!(g.len(), 1);
         assert_eq!(cache.len(), 2);
         // A cached fingerprint that says they differ wins over reading again.
         cache.get_mut(&f.files[1].path).unwrap().md5 = "different".into();
-        let (g, _) = find(&f.files, &S, &mut cache, &h);
-        assert!(g.iter().all(|g| g.kind != GroupKind::SameContent));
+        let (g, _) = find(&f.files, &S, &mut cache, &h, &no_origin);
+        assert!(g.iter().all(|g| g.kind != GroupKind::Copies));
     }
 
     #[test]
@@ -717,11 +1097,11 @@ mod tests {
             fresh: Some(&fresh),
         };
         let mut cache = HashCache::new();
-        find(&f.files, &S, &mut cache, &h);
+        find(&f.files, &S, &mut cache, &h, &no_origin);
         assert_eq!(fresh.lock().unwrap().len(), 2);
         // A second run finds both in the cache: nothing new to write down.
         fresh.lock().unwrap().clear();
-        find(&f.files, &S, &mut cache, &h);
+        find(&f.files, &S, &mut cache, &h, &no_origin);
         assert!(fresh.lock().unwrap().is_empty());
     }
 
@@ -760,6 +1140,341 @@ mod tests {
             .find(|g| g.kind == GroupKind::SameName && g.files.contains(&0))
             .unwrap();
         assert_eq!(setup.files, vec![0, 1]);
+    }
+
+    /// Variant groups of files of the given names and sizes, each in a folder of its own, with
+    /// the download address of each (or "").
+    fn variants_of(spec: &[(&str, u64, &str)]) -> Vec<Vec<String>> {
+        let files = entries(spec);
+        find_in(&files)
+            .iter()
+            .map(|g| {
+                g.files
+                    .iter()
+                    .map(|&i| files[i as usize].name.clone())
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn entries(spec: &[(&str, u64, &str)]) -> Vec<FileEntry> {
+        spec.iter()
+            .enumerate()
+            .map(|(i, (name, size, url))| {
+                let (_, ext) = names::split_ext(name);
+                FileEntry {
+                    id: i as u32,
+                    path: format!("C:/{i}/{name}"),
+                    dir: format!("C:/{i}"),
+                    name: name.to_string(),
+                    kind: Kind::of_ext(&ext),
+                    ext,
+                    size: *size,
+                    modified: i as i64,
+                    created: 0,
+                    touched: 0,
+                    origin: None,
+                    origin_detail: (!url.is_empty()).then(|| format!("File: {url}")),
+                    kept: false,
+                }
+            })
+            .collect()
+    }
+
+    fn find_in(files: &[FileEntry]) -> Vec<Group> {
+        let s = DupeSettings {
+            read_content: false,
+            alike: Alike::Slip,
+            ..S
+        };
+        find_with(files, &s)
+    }
+
+    fn find_with(files: &[FileEntry], s: &DupeSettings) -> Vec<Group> {
+        let cancel = AtomicBool::new(false);
+        let h = Hashing {
+            cancel: &cancel,
+            progress: &|_, _| {},
+            fresh: None,
+        };
+        find(files, s, &mut HashCache::new(), &h, &|f: &FileEntry| {
+            f.origin_detail.clone()
+        })
+        .0
+    }
+
+    const MB: u64 = 1 << 20;
+
+    #[test]
+    fn series_and_look_alikes_stay_apart() {
+        let mut names: Vec<String> = Vec::new();
+        for m in ["January", "February", "June", "July"] {
+            names.push(format!("Payslip {m} 2024.pdf"));
+            names.push(format!("Bank statement {m}.pdf"));
+        }
+        for n in 1..10 {
+            names.push(format!("Breaking.Bad.S01E0{n}.720p.en.srt"));
+            names.push(format!("Breaking.Bad.S01E0{n}.720p.nl.srt"));
+            names.push(format!("Screenshot_20240101-10101{n}_Chrome.png"));
+            names.push(format!("Screenshot ({n}).png"));
+        }
+        for n in [
+            "Contract John Smith.pdf",
+            "Contract Jane Smith.pdf",
+            "Contract Joan Smith.pdf",
+        ] {
+            names.push(n.into());
+        }
+        for n in [
+            "Appendix A.pdf",
+            "Appendix B.pdf",
+            "Holiday Italy 2023.zip",
+            "Holiday Spain 2023.zip",
+        ] {
+            names.push(n.into());
+        }
+        let spec: Vec<(&str, u64, &str)> = names.iter().map(|n| (n.as_str(), MB, "")).collect();
+        assert_eq!(variants_of(&spec), Vec::<Vec<String>>::new());
+    }
+
+    #[test]
+    fn alike_names_never_tie_a_whole_folder_together() {
+        let names: Vec<String> = (0..26)
+            .map(|i| {
+                let c = (b'a' + i) as char;
+                format!("Contract of sale {c}{c}{c}{c}.pdf")
+            })
+            .collect();
+        let spec: Vec<(&str, u64, &str)> = names.iter().map(|n| (n.as_str(), MB, "")).collect();
+        let s = DupeSettings {
+            read_content: false,
+            alike: Alike::OtherWord,
+            ..S
+        };
+        let found = find_with(&entries(&spec), &s);
+        assert!(!found.is_empty());
+        assert!(found.iter().all(|g| g.files.len() <= MAX_ALIKE as usize));
+    }
+
+    #[test]
+    fn alike_steps() {
+        assert_eq!(how_alike("cv sam", "cv sam 2024"), Some(Alike::ExtraWord));
+        assert_eq!(how_alike("cv 2023", "cv 2024"), None);
+        assert_eq!(how_alike("chapter", "chapter 2"), None);
+        assert_eq!(how_alike("payslip january", "payslip february"), None);
+        assert_eq!(
+            how_alike("holiday italy", "holiday itlay"),
+            Some(Alike::Slip)
+        );
+    }
+
+    #[test]
+    fn looser_finds_all_that_tighter_finds_and_more() {
+        let names = [
+            ("vlc-3.0.18.exe", 40 * MB),
+            ("vlc-3.0.20.exe", 41 * MB),
+            ("Thesis.docx", MB),
+            ("Thesis final.docx", 9 * MB),
+            ("holiday-pictures-italy.zip", 50 * MB),
+            ("holiday-pictures-itlay.zip", 51 * MB),
+            ("windows-driver-audio.zip", 3 * MB),
+            ("windows-driver-video.zip", 90 * MB),
+            ("Chapter 2.pdf", MB),
+            ("Chapter 3.pdf", MB),
+            ("garden plan.pdf", MB),
+            ("garden plan terrace.pdf", MB),
+        ];
+        let spec: Vec<(&str, u64, &str)> = names.iter().map(|&(n, s)| (n, s, "")).collect();
+        let files = entries(&spec);
+        let at = |looseness: u8| {
+            let s = crate::presets::JobSettings {
+                looseness,
+                ..Default::default()
+            }
+            .dupes(false);
+            let mut found = find_with(&files, &s)
+                .into_iter()
+                .map(|g| g.files)
+                .collect::<Vec<_>>();
+            found.sort();
+            found
+        };
+        assert_eq!(at(1), vec![vec![0, 1]]);
+        assert_eq!(at(2), vec![vec![0, 1], vec![2, 3]]);
+        assert_eq!(at(3), vec![vec![0, 1], vec![2, 3], vec![4, 5]]);
+        assert_eq!(
+            at(4),
+            vec![vec![0, 1], vec![2, 3], vec![4, 5], vec![10, 11]]
+        );
+        assert_eq!(
+            at(5),
+            vec![vec![0, 1], vec![2, 3], vec![4, 5], vec![6, 7], vec![10, 11]]
+        );
+    }
+
+    #[test]
+    fn these_are_variants() {
+        for (a, b) in [
+            ("ValheimPlus-0.9.5.zip", "ValheimPlus-0.9.9.zip"),
+            ("7z2301-x64.exe", "7z2408-x64.msi"),
+            ("vlc-3.0.20-win64.exe", "vlc-setup.exe"),
+            ("tool-1.2-x64.exe", "tool-1.2-x86.exe"),
+            ("Invoice March 2024.pdf", "March 2024 Invoice.pdf"),
+            ("Thesis.docx", "Thesis final.docx"),
+            ("Holiday Italy.mp4", "Holiday Italy.mkv"),
+            ("Dune.2021.1080p.BluRay.x264.mkv", "Dune (2021).mp4"),
+            ("The.Office.S02E01.720p.mkv", "The.Office.S02E01.1080p.mkv"),
+            ("winrar-x64-624.exe", "winrar-x64-700.exe"),
+            (
+                "jdk-17_windows-x64_bin.exe",
+                "jdk-17.0.10_windows-x64_bin.msi",
+            ),
+            (
+                "amd-software-adrenalin-edition-23.12.1-minimalsetup-231211_web.exe",
+                "amd-software-adrenalin-edition-24.3.1-minimalsetup-240320_web.exe",
+            ),
+            (
+                "Better Carts-123-1-0-1615635599.zip",
+                "Better Carts-123-1-2-1625635599.zip",
+            ),
+        ] {
+            // Sizes far apart and no download mark: the names alone say it.
+            let got = variants_of(&[(a, MB, ""), (b, 9 * MB, "")]);
+            assert_eq!(got, vec![vec![a.to_string(), b.to_string()]], "{a} {b}");
+        }
+        let many: Vec<(&str, u64, &str)> = (0..20).map(|i| ("backup.zip", MB + i, "")).collect();
+        let got = variants_of(&many);
+        assert_eq!((got.len(), got[0].len()), (1, 20));
+    }
+
+    #[test]
+    fn these_are_not_variants() {
+        for (a, x, b, y) in [
+            (
+                "windows-driver-audio.zip",
+                3 * MB,
+                "windows-driver-video.zip",
+                90 * MB,
+            ),
+            ("Chapter 2.pdf", MB, "Chapter 3.pdf", MB),
+            ("Invoice 2024-03.pdf", MB, "Invoice 2024-04.pdf", MB),
+            ("IMG_0001.jpg", MB, "IMG_0002.jpg", MB),
+            ("game.part1.rar", MB, "game.part2.rar", MB),
+            ("readme.txt", MB, "readme.md", MB),
+        ] {
+            assert!(variants_of(&[(a, x, ""), (b, y, "")]).is_empty(), "{a} {b}");
+        }
+        // Two unrelated files from GitHub with the same size.
+        assert!(variants_of(&[
+            ("ripgrep.zip", MB, "https://github.com/a/ripgrep/releases/x"),
+            ("fonts.zip", MB, "https://github.com/b/fonts/releases/y"),
+        ])
+        .is_empty());
+    }
+
+    #[test]
+    fn size_or_site_support_weak_names() {
+        let gh = "https://github.com/a/b/x";
+        // Generic words alone need more.
+        assert!(variants_of(&[("update.zip", MB, ""), ("update.exe", 9 * MB, "")]).is_empty());
+        assert_eq!(
+            variants_of(&[("update.zip", MB, ""), ("update.exe", MB, "")]).len(),
+            1
+        );
+        assert_eq!(
+            variants_of(&[("update.zip", MB, gh), ("update.exe", 9 * MB, gh)]).len(),
+            1
+        );
+        // Alike names need more too; the shared host alone is not it.
+        let alike = |a: &str, b: &str, y: u64| {
+            variants_of(&[
+                ("holiday-pictures-italy.zip", MB, a),
+                ("holiday-pictures-italia.zip", y, b),
+            ])
+            .len()
+        };
+        assert_eq!(alike("", "", 9 * MB), 0);
+        assert_eq!(alike("", "", MB), 1);
+        assert_eq!(alike(gh, "https://github.com/c/d/x", 9 * MB), 0);
+        assert_eq!(alike(gh, gh, 9 * MB), 1);
+        assert_eq!(
+            alike("https://acme.com/1", "https://www.acme.com/2/3", 9 * MB),
+            1
+        );
+        // A name every program uses links only from the same place.
+        let common = |a, b| variants_of(&[("setup.exe", MB, a), ("setup.exe", MB, b)]).len();
+        assert_eq!(common("", ""), 0);
+        assert_eq!(common("https://acme.com/a", "https://acme.com/b"), 1);
+    }
+
+    #[test]
+    fn a_group_says_why_and_how_sure() {
+        let files = |spec: &[(&str, u64, i64)]| -> Vec<FileEntry> {
+            spec.iter()
+                .enumerate()
+                .map(|(i, (name, size, modified))| {
+                    let (_, ext) = names::split_ext(name);
+                    FileEntry {
+                        id: i as u32,
+                        path: format!("C:/{name}"),
+                        dir: "C:".into(),
+                        name: name.to_string(),
+                        kind: Kind::of_ext(&ext),
+                        ext,
+                        size: *size,
+                        modified: *modified,
+                        created: 0,
+                        touched: 0,
+                        origin: None,
+                        origin_detail: Some("File: https://videolan.org/x".into()),
+                        kept: false,
+                    }
+                })
+                .collect()
+        };
+        // The newer version has the older date.
+        let g = find_in(&files(&[
+            ("vlc-3.0.20.exe", 100, 1),
+            ("vlc-3.0.9.exe", 99, 9),
+        ]));
+        assert_eq!(g[0].kind, GroupKind::Versions);
+        assert_eq!(g[0].why, vec![Why::Version, Why::Size, Why::Site]);
+        assert!(g[0].strong);
+        assert_eq!((g[0].suggested, g[0].newest_first.clone()), (0, vec![0, 1]));
+        let g = find_in(&files(&[
+            ("holiday-pictures-italy.zip", 100, 1),
+            ("holiday-pictures-italia.zip", 99, 9),
+        ]));
+        assert_eq!(g[0].kind, GroupKind::SimilarName);
+        assert!(g[0].why.contains(&Why::Alike) && !g[0].strong);
+        assert!(g[0].newest_first.is_empty());
+    }
+
+    #[test]
+    fn dozens_of_like_named_pictures_are_left_alone() {
+        let many: Vec<(&str, u64, &str)> = (0..20).map(|i| ("tile.png", MB + i, "")).collect();
+        assert!(variants_of(&many).is_empty());
+    }
+
+    #[test]
+    fn very_many_files_compare_in_seconds() {
+        let spec: Vec<(String, u64)> = (0..200_000u64)
+            .map(|i| {
+                let name = match i % 5 {
+                    0 => format!("tool{}-1.{}.zip", i / 50, i % 50),
+                    1 => "report.docx".to_string(),
+                    2 => format!("IMG_{i:06}.jpg"),
+                    3 => format!("holiday pictures {}.mp4", i / 10),
+                    _ => format!("setup-{i}.exe"),
+                };
+                (name, 1000 + i % 977)
+            })
+            .collect();
+        let spec: Vec<(&str, u64, &str)> = spec.iter().map(|(n, s)| (n.as_str(), *s, "")).collect();
+        let start = std::time::Instant::now();
+        assert!(!variants_of(&spec).is_empty());
+        println!("200,000 files in {:?}", start.elapsed());
+        assert!(start.elapsed().as_secs() < 120);
     }
 
     #[test]
@@ -818,8 +1533,8 @@ mod tests {
             &f,
             DupeSettings {
                 min_size: 1,
-                similar: 0,
-                read_content: true,
+                alike: Alike::Off,
+                ..S
             },
         );
         assert!(!g.iter().any(|g| g.kind == GroupKind::SimilarName));
@@ -865,7 +1580,7 @@ mod tests {
             };
             cache.insert(file.path.clone(), c);
         }
-        let (g, _) = find(&f.files, &S, &mut cache, &h);
+        let (g, _) = find(&f.files, &S, &mut cache, &h, &no_origin);
         assert!(g.iter().all(|g| g.fingerprint.is_none()));
     }
 
@@ -876,8 +1591,8 @@ mod tests {
             &f,
             DupeSettings {
                 min_size: 1024,
-                similar: 0,
-                read_content: true,
+                alike: Alike::Off,
+                ..S
             }
         )
         .is_empty());

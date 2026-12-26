@@ -9,8 +9,9 @@
     return id;
   };
   const old = [], groups = [];
-  const a = add('vlc-3.0.18-win64.exe', D, 42e6, 14, 'installer', 'videolan.org');
-  const b = add('vlc-3.0.20-win64.exe', D, 43e6, 3, 'installer', 'videolan.org');
+  // The newer version has the older date: "keep newest" still means 3.0.20.
+  const a = add('vlc-3.0.9-win64.exe', D, 42e6, 3, 'installer', 'videolan.org');
+  const b = add('vlc-3.0.20-win64.exe', D, 43e6, 14, 'installer', 'videolan.org');
   const c = add('ChromeSetup.exe', D, 1.3e6, 20, 'installer', 'google.com');
   const d = add('holiday-photos.zip', D, 840e6, 5, 'archive', 'drive.google.com');
   const e = add('Firefox Setup 120.0.exe', D, 56e6, 11, 'installer', 'mozilla.org');
@@ -20,8 +21,8 @@
   const i = add('Belastingaangifte 2022 - Kopie.pdf', 'C:\\Users\\Sam\\Documents', 2.1e6, 30, 'document');
   const j = add('ubuntu-24.04-desktop-amd64.iso', D, 6.1e9, 9, 'disk', 'ubuntu.com');
   files[j].originDetail = 'Page: https://ubuntu.com/download/desktop\nFile: https://releases.ubuntu.com/24.04/ubuntu-24.04-desktop-amd64.iso';
-  old.push({ file: a, signals: [{ type: 'untouched', months: 14 }, { type: 'superseded', newer: 'vlc-3.0.20-win64.exe' }, { type: 'installed', program: 'VLC media player' }] });
-  old.push({ file: b, signals: [{ type: 'installed', program: 'VLC media player' }] });
+  old.push({ file: a, signals: [{ type: 'superseded', newer: 'vlc-3.0.20-win64.exe' }, { type: 'installed', program: 'VLC media player' }] });
+  old.push({ file: b, signals: [{ type: 'untouched', months: 14 }, { type: 'installed', program: 'VLC media player' }] });
   old.push({ file: c, signals: [{ type: 'untouched', months: 20 }, { type: 'installed', program: 'Google Chrome' }] });
   old.push({ file: d, signals: [{ type: 'unpacked', folder: D + '\\holiday-photos' }, { type: 'oldArchive', months: 5 }] });
   old.push({ file: e, signals: [{ type: 'untouched', months: 11 }, { type: 'installed', program: 'Mozilla Firefox (x64 en-US)' }] });
@@ -37,23 +38,34 @@
   groups.push({ kind: 'copies', files: [h, i], suggested: h, label: 'Belastingaangifte 2022.pdf', fingerprint: 'e4d909c290d0fb1ca068ffaddf22cbd0' });
   const w1 = add('WindowsClient.zip', D, 6.4e6, 60, 'archive', 'github.com');
   const w2 = add('0.9.5 ValheimPlus Windows Client-4-0-9-5-1-1615635599.zip', D, 6.4e6, 60, 'archive', 'nexusmods.com');
-  groups.push({ kind: 'sameContent', files: [w2, w1], suggested: w2, label: w2 === 0 ? '' : '0.9.5 ValheimPlus Windows Client-4-0-9-5-1-1615635599.zip', fingerprint: 'd41d8cd98f00b204e9800998ecf8427e' });
-  groups.push({ kind: 'versions', files: [a, b], suggested: b, label: 'vlc' });
+  groups.push({ kind: 'copies', files: [w2, w1], suggested: w2, label: '0.9.5 ValheimPlus Windows Client-4-0-9-5-1-1615635599.zip', fingerprint: 'd41d8cd98f00b204e9800998ecf8427e' });
+  groups.push({ kind: 'versions', files: [a, b], suggested: b, newestFirst: [b, a], label: 'vlc', why: ['version', 'size', 'site'], strong: true });
+  const z1 = add('7z2301-x64.exe', D, 1.5e6, 12, 'installer', '7-zip.org');
+  const z2 = add('7z2408-x64.msi', D, 1.9e6, 4, 'installer', '7-zip.org');
+  groups.push({ kind: 'versions', files: [z1, z2], suggested: z2, newestFirst: [z2, z1], label: '7z', why: ['version', 'format', 'size', 'site'], strong: true });
+  const t1 = add('Thesis.docx', D, 240e3, 6, 'document');
+  const t2 = add('Thesis final.docx', 'C:\\Users\\Sam\\Documents', 260e3, 2, 'document');
+  groups.push({ kind: 'similarName', files: [t1, t2], suggested: t2, label: 'Thesis final.docx', why: ['wording', 'size'], strong: true });
   const m1 = add('report.docx', D, 120e3, 4, 'document');
   const m2 = add('report (1).docx', D, 131e3, 3, 'document');
   const m3 = add('report (2).docx', D, 133e3, 2, 'document');
-  groups.push({ kind: 'sameName', files: [m1, m2, m3], suggested: m3, label: 'report.docx' });
+  groups.push({ kind: 'sameName', files: [m1, m2, m3], suggested: m3, label: 'report.docx', why: ['sameName', 'size'], strong: true });
   const s1 = add('invoice-march.pdf', D, 80e3, 4, 'document');
   const s2 = add('invoice-march.pdf', 'C:\\Users\\Sam\\Desktop', 81e3, 3, 'document');
   const q1 = add('report.pdf', D, 310e3, 6, 'document');
   const q2 = add('report (1).pdf', D, 310e3, 5, 'document');
   groups.push({ kind: 'copies', files: [q1, q2], suggested: q1, label: 'report.pdf', fingerprint: '5d41402abc4b2a76b9719d911017c592' });
-  groups.push({ kind: 'sameName', files: [s1, s2], suggested: s2, label: 'invoice-march.pdf' });
+  groups.push({ kind: 'sameName', files: [s1, s2], suggested: s2, label: 'invoice-march.pdf', why: ['sameName', 'size'], strong: true });
+  const p1 = add('holiday-pictures-italy.zip', D, 90e6, 8, 'archive');
+  const p2 = add('holiday-pictures-italia.zip', D, 310e6, 7, 'archive');
+  groups.push({ kind: 'similarName', files: [p1, p2], suggested: p2, label: 'holiday-pictures-italia.zip', why: ['alike'], strong: false });
   for (let n = 0; n < 300; n++) {
     const x = add(`movie-${n}.mkv`, 'D:\\Films', 1.4e9, 12, 'video');
     const y = add(`movie-${n}.mkv`, 'E:\\Backup\\Films', 1.4e9, 30, 'video');
     groups.push({ kind: 'copies', files: [x, y], suggested: y, label: `movie-${n}.mkv` });
   }
+  const place = (g) => (g.kind === 'copies' ? 0 : g.strong ? 1 : 2);
+  groups.sort((x, y) => place(x) - place(y));
   // ---- Jobs, presets and results ----
   const gkey = (g) => g.kind + ':' + g.files.map((id) => files[id].path.toLowerCase()).sort().join('|');
   for (const g of groups) { g.key = gkey(g); g.folderPick = null; }
@@ -63,21 +75,21 @@
   const filmsResult = () => ({ startedAt: now - 100, finishedAt: now - 60, folders: ['D:\\Films'], files: used(filmGroups, []), old: [], groups: filmGroups, stats: { filesSeen: 1800, bytesSeen: 900e9, foldersSeen: 40, unreadable: 0, hashedBytes: 3e9 }, cancelled: false });
 
   const BUILTIN = [
-    ['quick', 'Quick scan', 'Old files and obvious copies, big files only. Fast: names and sizes first.', true, true, { untouchedMonths: 12, archiveMonths: 6, minSize: 1 << 20, kinds: { sameName: false, similarName: false } }],
-    ['thorough', 'Thorough clean', 'Everything Sift can tell, small files too, and names that are only alike.', true, true, { minSize: 0, similar: 90 }],
-    ['obvious', 'Obvious duplicates', 'Only the same file twice, and older versions of one installer.', false, true, { kinds: { sameContent: false, sameName: false, similarName: false } }],
-    ['deeper', 'Deeper duplicates', 'Also the same content under other names, the same name with other content, and similar names.', false, true, { minSize: 0, similar: 88 }],
+    ['quick', 'Quick scan', 'Old files and copies, big files only. Fast: names and sizes first.', true, true, { untouchedMonths: 12, archiveMonths: 6, minSize: 1 << 20, compare: 'easy' }],
+    ['thorough', 'Thorough clean', 'Everything Sift can tell, small files too, and names that are only alike.', true, true, {}],
+    ['easy', 'Easy duplicates', 'The same file twice, checked by MD5, whatever the name.', false, true, { compare: 'easy' }],
+    ['advanced', 'Advanced duplicates', 'Also variants: other versions, formats and builds, and names that are alike.', false, true, {}],
     ['installers', 'Installer leftovers', 'Installers that are installed already, replaced by a newer version, or just old.', true, false, { untouchedMonths: 3, extensions: ['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle'] }],
     ['archives', 'Old archives', 'Zip, 7z, rar and the like that are old or already unpacked.', true, false, { untouchedMonths: 12, archiveMonths: 6, extensions: ['zip', '7z', 'rar', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'zst', 'cab'] }],
   ].map(([id, name, description, findOld, findDupes, o]) => ({ id, name, description, findOld, findDupes, settings: baseSettings(o) }));
   function baseSettings(o = {}) {
-    return { untouchedMonths: 6, archiveMonths: 3, minSize: 1024, maxSize: 0, similar: 95, dateBy: 'modified', dateFrom: null, dateTo: null, extensions: [], skipSystem: false, ...o, kinds: { copies: true, versions: true, sameContent: true, sameName: true, similarName: true, ...(o.kinds || {}) } };
+    return { untouchedMonths: 6, archiveMonths: 3, minSize: 1024, maxSize: 0, looseness: 3, dateBy: 'modified', dateFrom: null, dateTo: null, extensions: [], skipSystem: false, compare: 'advanced', kinds: { copies: true, versions: true, sameName: true, similarName: true }, ...o };
   }
   const userPresets = [];
   const pool = [D, 'D:\\Films', 'E:\\Backup'];
   const jobs = [
     { id: 1, name: 'Downloads', folders: [{ path: D, active: true, recursive: true }, { path: 'D:\\Films', active: false, recursive: true }, { path: 'E:\\Backup', active: false, recursive: true }], findOld: true, findDupes: true, preset: null, settings: baseSettings(), step: 'results', list: 'old' },
-    { id: 2, name: 'Films', folders: [{ path: D, active: false, recursive: true }, { path: 'D:\\Films', active: true, recursive: true }, { path: 'E:\\Backup', active: true, recursive: false }], findOld: false, findDupes: true, preset: 'obvious', settings: baseSettings({ kinds: { sameContent: false, sameName: false, similarName: false } }), step: 'setup', list: 'dupes' },
+    { id: 2, name: 'Films', folders: [{ path: D, active: false, recursive: true }, { path: 'D:\\Films', active: true, recursive: true }, { path: 'E:\\Backup', active: true, recursive: false }], findOld: false, findDupes: true, preset: 'easy', settings: baseSettings({ compare: 'easy' }), step: 'setup', list: 'dupes' },
   ];
   const results = { 1: location.hash === '#empty' ? null : fullResult(), 2: null };
   const states = { 1: { selOld: [], selDupes: [], reviewed: [], ignored: [] }, 2: { selOld: [], selDupes: [], reviewed: [], ignored: [] } };
@@ -92,15 +104,14 @@
   const picks = (r, job) => {
     const order = job.folders.filter((f) => f.active).map((f) => f.path);
     return r.groups.map((g) => {
-      if (g.kind !== 'copies' && g.kind !== 'sameContent') return null;
+      if (g.kind !== 'copies') return null;
       let best = null, tied = false;
       for (const id of g.files) { const rk = rankOf(files[id].path, order); if (rk === null) continue; if (best === null || rk < best.rk) { best = { rk, id }; tied = false; } else if (rk === best.rk) tied = true; }
       return tied || !best ? null : best.id;
     });
   };
   const withPicks = (r, job) => { if (r) picks(r, job).forEach((p, i) => { r.groups[i].folderPick = p; }); return r; };
-  const mainGroups = (r) => r.groups.filter((g) => g.kind === 'copies' || g.kind === 'versions').length;
-  const counts = () => { const c = {}; for (const j of jobs) { const r = results[j.id]; if (r) c[j.id] = { old: r.old.length, groups: mainGroups(r), finishedAt: r.finishedAt, reviewed: states[j.id].reviewed.length }; } return c; };
+  const counts = () => { const c = {}; for (const j of jobs) { const r = results[j.id]; if (r) c[j.id] = { old: r.old.length, groups: r.groups.length, finishedAt: r.finishedAt, reviewed: states[j.id].reviewed.length }; } return c; };
   const jobOf = (id) => jobs.find((j) => j.id === id);
   const running = new Map();
   let histId = 0;
@@ -121,7 +132,7 @@
     for (const sg of req.shownGroups) {
       const g = r.groups.find((x) => x.key === sg.key);
       if (!g) continue;
-      const level = g.kind === 'copies' || g.kind === 'versions' ? 'sure' : 'notSure';
+      const level = g.kind === 'copies' ? 'sure' : 'notSure';
       const strat = level === 'sure' ? req.sure : req.notSure;
       if (strat === 'leave') continue;
       const ids = sg.files.filter((id) => g.files.includes(id) && byId.has(id));
@@ -136,12 +147,13 @@
         if (!ids.some((id) => locked.has(id))) {
           if (strat === 'folderOrder') {
             let best = null, tied = false;
-            if (g.kind === 'copies' || g.kind === 'sameContent') for (const f of fs) { const rk = rankOf(f.path, order); if (rk === null) continue; if (best === null || rk < best.rk) { best = { rk, id: f.id }; tied = false; } else if (rk === best.rk) tied = true; }
+            if (g.kind === 'copies') for (const f of fs) { const rk = rankOf(f.path, order); if (rk === null) continue; if (best === null || rk < best.rk) { best = { rk, id: f.id }; tied = false; } else if (rk === best.rk) tied = true; }
             if (!best || tied) { undecided++; continue; }
             keep = best.id;
           } else {
             const key = (f) => (strat === 'newest' ? f.modified : strat === 'oldest' ? -f.modified : f.size);
             keep = fs.slice().sort((a, b) => key(b) - key(a) || a.id - b.id)[0].id;
+            if (strat === 'newest') keep = (g.newestFirst || []).find((id) => ids.includes(id)) ?? keep;
           }
         }
         remove = ids.filter((id) => id !== keep && !locked.has(id));
@@ -196,7 +208,7 @@
   };
   const handlers = {
     overview: () => JSON.parse(JSON.stringify({ ...ov, jobs, counts: counts(), presets: BUILTIN, userPresets })),
-    job_create: () => { const q = BUILTIN[0]; let n = 1; while (jobs.some((j) => j.name.toLowerCase() === 'job ' + n)) n++; const j = { id: nextJob++, name: 'Job ' + n, folders: pool.map((path) => ({ path, active: false, recursive: true })), findOld: q.findOld, findDupes: q.findDupes, preset: q.id, settings: JSON.parse(JSON.stringify(q.settings)), step: 'setup', list: 'old' }; jobs.push(j); states[j.id] = { selOld: [], selDupes: [], reviewed: [], ignored: [] }; results[j.id] = null; return JSON.parse(JSON.stringify(j)); },
+    job_create: () => { const q = BUILTIN[1]; let n = 1; while (jobs.some((j) => j.name.toLowerCase() === 'job ' + n)) n++; const j = { id: nextJob++, name: 'Job ' + n, folders: pool.map((path) => ({ path, active: false, recursive: true })), findOld: q.findOld, findDupes: q.findDupes, preset: q.id, settings: JSON.parse(JSON.stringify(q.settings)), step: 'setup', list: 'old' }; jobs.push(j); states[j.id] = { selOld: [], selDupes: [], reviewed: [], ignored: [] }; results[j.id] = null; return JSON.parse(JSON.stringify(j)); },
     job_duplicate: ({ id }) => { const j = JSON.parse(JSON.stringify(jobOf(id))); j.id = nextJob++; j.name += ' copy'; j.step = 'setup'; jobs.push(j); states[j.id] = { selOld: [], selDupes: [], reviewed: [], ignored: [] }; results[j.id] = null; return j; },
     job_save: ({ job }) => { if (!job.findOld && !job.findDupes) throw 'A job has to look for at least one thing.'; Object.assign(jobOf(job.id), JSON.parse(JSON.stringify(job))); },
     job_delete: ({ id }) => { jobs.splice(jobs.findIndex((j) => j.id === id), 1); delete results[id]; },
@@ -255,6 +267,7 @@
           if (stop) return res(JSON.stringify({ result: null, state: states[jobId], dropped: 0 }));
           results[jobId] = jobId === 1 ? fullResult() : filmsResult();
           if (job.findOld === false) results[jobId].old = [];
+          if (job.settings.compare === 'easy') results[jobId].groups = results[jobId].groups.filter((g) => g.kind === 'copies');
           res(JSON.stringify({ result: withPicks(JSON.parse(JSON.stringify(results[jobId])), job), state: states[jobId], dropped: 0 }));
         }
       }, 150);

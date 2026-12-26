@@ -47,8 +47,9 @@ then scan, then results, and back up to change the settings when the results are
 - **Jobs.** Several jobs exist side by side, for different folders and settings. Two or three can
   run at once and be looked at later. Each sets what it finds: old downloads, duplicates or both.
 - **Presets** make it easy to start with the same settings again: built-in ones (quick scan,
-  thorough clean, obvious duplicates, deeper duplicates, installer leftovers, old archives) plus
-  presets people save themselves.
+  thorough clean, easy duplicates, advanced duplicates, installer leftovers, old archives) plus
+  presets people save themselves. A new job starts on thorough clean, so a first scan shows what
+  there is.
 - **Results are always saved**, with what was selected and reviewed. Files removed since are gone
   from them on return. Sift reopens with the last job.
 - **Program folders are not skipped** by default; the Folder filter and the skip list cover them.
@@ -59,17 +60,27 @@ Every signal together (see `vision.md`).
 
 ## What a duplicate is
 
-The same file twice. So the Duplicates list holds:
+A job compares in one of two ways:
 
-- **Copies:** the same bytes and the same name, copy marks aside ("(1)", a "1" behind the name,
-  " - Copy" and similar telltales).
-- **Installer versions:** the same installer with another version number.
+- **Easy:** the same file twice. The same bytes are the same file, whatever the names; found by
+  MD5 and then compared byte for byte. Nothing else is shown.
+- **Advanced:** Easy, plus variants of one thing: other versions (installers, zips, mods), builds
+  and formats, the same name with other content, other word order, and names that are alike. The
+  name always has to point to the same thing first. A like size and the same download site make a
+  match stronger; alone they never match, because thousands of unrelated files share a site.
 
-The same bytes under unrelated names, the same name with other content, and similar names are "not
-sure" and stay hidden until asked for, because the same size and extension doesn't make files the
-same. Same-content groups are compared byte for byte and show their fingerprint on hover. Unpacked
-archives say where their contents are ("Unpacked in <folder>"). "From" shows the full recorded
-addresses on hover, so a wrong origin can be spotted.
+One slider, "How loosely to match" (Tightest to Loosest), sets how freely Advanced matches. Each
+step finds what the tighter one finds and more. Numbered and dated series (chapters, episodes,
+invoices, screenshots) are never variants, and names that are only alike never tie more than a
+dozen files together: one wrong group of hundreds makes every other result hard to trust.
+
+Variants are shown after the copies, each group saying why it matched. Nothing in them is picked
+beforehand: which one stays differs per case (the newest, the largest, a certain one, or several
+that serve different purposes). "Newest" goes by version number for software, by date otherwise.
+
+Same-content groups show their fingerprint on hover. Unpacked archives say where their contents are
+("Unpacked in <folder>"). "From" shows the full recorded addresses on hover, so a wrong origin can
+be spotted.
 
 ## Results: finding, selecting, bulk
 
@@ -91,7 +102,8 @@ clicks and works in bulk.
 
 ## Acting
 
-- One action per certainty level, as in the older tool.
+- One action per level, as in the older tool: the same file, variants, old downloads. Two levels
+  together never remove both copies of a file one of them keeps.
 - Removed or kept files can be moved to a folder. A kept file can be renamed to its clean name.
 - Filters and the dry run sit in a top bar.
 - Reviewed marks are kept with the saved results.
@@ -108,5 +120,5 @@ side, results with a side panel, and the job written as a sentence. An earlier r
 Starting points that use may overturn:
 
 - The values behind the sliders and built-in presets (unused 6 months, archives 3 months, duplicates
-  from 1 KB, similar names 95%).
+  from 1 KB, matching on Normal).
 - The look: calm neutral surfaces, one teal accent, follows Windows light and dark, Segoe UI.

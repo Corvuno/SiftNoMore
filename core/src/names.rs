@@ -2,6 +2,7 @@
 //! a copy mark ("setup (1).exe", "report - Copy.pdf"), and which version it is ("vlc-3.0.20").
 //! Everything fuzzy in duplicates and "newer version exists" rests on this.
 
+use crate::model::Kind;
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -66,10 +67,35 @@ fn tidy(s: &str) -> String {
 /// Takes copy marks off the end (and "Copy of" off the front) of a lower-case stem, as often as
 /// they are stacked: "setup (1) (2)" and "report - copy (3)" both come back clean.
 fn strip_copy_marks(stem: &str) -> (String, CopyMark) {
+    let (mut s, mut mark) = strip_sure_marks(stem);
+    static WEAK: OnceLock<Regex> = OnceLock::new();
+    // "report 1", "report_2", "report-3": one or two digits after a separator, nothing more
+    let weak = re(&WEAK, r"[\s_\-](\d{1,2})$");
+    if mark == CopyMark::None {
+        if let Some(c) = weak.captures(&s) {
+            let m = c.get(0).unwrap();
+            let rest = s[..m.start()].trim_end();
+            // Only when what is left still reads as a name, and the number isn't part of a run of
+            // numbers like "2024 05" or "track 01 02".
+            let prev_numeric = rest
+                .rsplit([' ', '_', '-'])
+                .next()
+                .map(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
+                .unwrap_or(true);
+            if rest.chars().any(|c| c.is_alphabetic()) && !prev_numeric {
+                s = rest.to_string();
+                mark = CopyMark::Weak;
+            }
+        }
+    }
+    (tidy(&s), mark)
+}
+
+/// The marks that can only mean a copy: a bracketed number or a copy word.
+fn strip_sure_marks(stem: &str) -> (String, CopyMark) {
     static PAREN: OnceLock<Regex> = OnceLock::new();
     static WORD: OnceLock<Regex> = OnceLock::new();
     static PREFIX: OnceLock<Regex> = OnceLock::new();
-    static WEAK: OnceLock<Regex> = OnceLock::new();
     // " (1)", "(12)", " [2]", "_(3)"
     let paren = re(&PAREN, r"[\s_\-]*[\(\[]\d{1,3}[\)\]]$");
     // " - Copy", "_copy", " copy 2", " - Kopie (2)", " (copy)" in the languages Windows uses most
@@ -81,9 +107,6 @@ fn strip_copy_marks(stem: &str) -> (String, CopyMark) {
         &PREFIX,
         r"^(copy of|kopie van|copie de|kopie von|copia de)\s+",
     );
-    // "report 1", "report_2", "report-3": one or two digits after a separator, nothing more
-    let weak = re(&WEAK, r"[\s_\-](\d{1,2})$");
-
     let mut s = stem.trim().to_string();
     let mut mark = CopyMark::None;
     loop {
@@ -109,23 +132,6 @@ fn strip_copy_marks(stem: &str) -> (String, CopyMark) {
         s = s.trim_end_matches([' ', '_', '-', '.']).to_string();
         if s == before {
             break;
-        }
-    }
-    if mark == CopyMark::None {
-        if let Some(c) = weak.captures(&s) {
-            let m = c.get(0).unwrap();
-            let rest = s[..m.start()].trim_end();
-            // Only when what is left still reads as a name, and the number isn't part of a run of
-            // numbers like "2024 05" or "track 01 02".
-            let prev_numeric = rest
-                .rsplit([' ', '_', '-'])
-                .next()
-                .map(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
-                .unwrap_or(true);
-            if rest.chars().any(|c| c.is_alphabetic()) && !prev_numeric {
-                s = rest.to_string();
-                mark = CopyMark::Weak;
-            }
         }
     }
     (tidy(&s), mark)
@@ -173,6 +179,9 @@ const NOISE: &[&str] = &[
     "lite",
     "free",
 ];
+
+/// Names whose glued number counts pieces of a series.
+const SERIES: &[&str] = &["part", "cd", "disc", "disk", "vol", "img", "dsc"];
 
 /// Finds a version in a stem and gives back the stem without it. "vlc-3.0.20-win64" gives
 /// [3,0,20]; "v2" and "_v12" count too; "7z2301" (digits glued to a name) counts only when
@@ -223,8 +232,11 @@ fn take_version(stem: &str, glued: bool) -> Option<(Vec<u64>, String)> {
         let token = &stem[..first_end];
         if let Some(c) = glued_re.captures(token) {
             let name = c.get(1).unwrap().as_str();
-            let v = parse(c.get(2).unwrap().as_str());
-            return Some((v, format!("{} {}", name, &stem[first_end..])));
+            let digits = c.get(2).unwrap().as_str();
+            // "img0001" and "part001" count up; they are no versions.
+            if !digits.starts_with('0') && !SERIES.contains(&name) {
+                return Some((parse(digits), format!("{} {}", name, &stem[first_end..])));
+            }
         }
     }
     None
@@ -278,6 +290,197 @@ pub fn parse(name: &str) -> NameParts {
         base,
         mark,
         product,
+        version,
+    }
+}
+
+/// Which files can be variants of each other.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Family {
+    /// Installers, archives, disk images and packages.
+    Software,
+    Video,
+    Audio,
+    Image,
+    Document,
+    /// Anything else: only with the same extension.
+    Other(String),
+}
+
+impl Family {
+    pub fn of_ext(ext: &str) -> Family {
+        match Kind::of_ext(ext) {
+            Kind::Installer | Kind::Archive | Kind::Disk => Family::Software,
+            Kind::Video => Family::Video,
+            Kind::Audio => Family::Audio,
+            Kind::Image => Family::Image,
+            Kind::Document => Family::Document,
+            _ if PACKAGES.contains(&ext) => Family::Software,
+            _ => Family::Other(ext.to_string()),
+        }
+    }
+}
+
+const PACKAGES: &[&str] = &["jar", "apk", "vsix", "xpi", "crx", "deb", "rpm", "appimage"];
+
+/// Words that say what state a file is in, not what it is.
+const STATE: &[&str] = &[
+    "final",
+    "draft",
+    "new",
+    "old",
+    "latest",
+    "edited",
+    "signed",
+    "definitief",
+    "concept",
+    "nieuw",
+    "oud",
+];
+
+/// Words that say how a video was made, not which one it is.
+const VIDEO_QUALITY: &[&str] = &[
+    "480p", "576p", "720p", "1080p", "2160p", "4k", "uhd", "hdr", "10bit", "bluray", "brrip",
+    "bdrip", "webrip", "webdl", "hdtv", "dvdrip", "x264", "x265", "h264", "h265", "hevc", "xvid",
+    "aac", "ac3", "dts",
+];
+
+/// What a file is, for finding its variants.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Identity {
+    pub family: Family,
+    /// The words of the name, sorted, with copy marks, version, packaging and state words
+    /// taken out. Empty when nothing is left.
+    pub key: String,
+    /// The same words in the order the name has them.
+    pub words: String,
+    /// The words in order with the state words still in.
+    pub wording: String,
+    /// "64", "portable", "setup" and the like, sorted.
+    pub build: Vec<&'static str>,
+    pub version: Option<Vec<u64>>,
+}
+
+/// Nexus Mods names a download "<name>-<mod id>-<version with dashes>-<time>".
+fn take_nexus(stem: &str) -> Option<(Vec<u64>, String)> {
+    static TAIL: OnceLock<Regex> = OnceLock::new();
+    let tail = re(
+        &TAIL,
+        r"-\d{1,7}-(v?\d{1,5}[a-z]?(?:-\d{1,5}[a-z]?){0,4})-\d{10}$",
+    );
+    let c = tail.captures(stem)?;
+    let version = c[1]
+        .split('-')
+        .filter_map(|p| {
+            p.trim_matches(|c: char| c.is_ascii_alphabetic())
+                .parse()
+                .ok()
+        })
+        .collect();
+    Some((version, stem[..c.get(0)?.start()].to_string()))
+}
+
+fn take_dates(stem: &str) -> String {
+    static DATE: OnceLock<Regex> = OnceLock::new();
+    // 2024-03-05, 20240305, 05-03-2024, 2024-03
+    let date = re(
+        &DATE,
+        r"(^|[^0-9])(?:(?:19|20)\d\d[-_ ]?(?:0[1-9]|1[0-2])[-_ ]?(?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])[-_ ](?:0[1-9]|1[0-2])[-_ ](?:19|20)\d\d|(?:19|20)\d\d[-_](?:0[1-9]|1[0-2]))($|[^0-9])",
+    );
+    date.replace_all(stem, "$1 $2").to_string()
+}
+
+fn builds(stem: &str) -> Vec<&'static str> {
+    let stem = stem.replace("x86_64", "x64").replace("x86-64", "x64");
+    let mut out: Vec<&'static str> = stem
+        .split(|c: char| !c.is_alphanumeric())
+        .filter_map(|w| match w {
+            "x64" | "amd64" | "win64" | "64bit" => Some("64"),
+            "x86" | "win32" | "32bit" => Some("32"),
+            "arm64" => Some("arm"),
+            "portable" => Some("portable"),
+            _ if w.ends_with("setup") || w.ends_with("install") || w.ends_with("installer") => {
+                Some("setup")
+            }
+            _ => None,
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+fn words_of(stem: &str) -> Vec<String> {
+    stem.split(|c: char| !c.is_alphanumeric() && c != '+')
+        .filter(|w| !w.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+pub fn identity(name: &str) -> Identity {
+    let (stem, ext) = split_ext(name);
+    // Only sure copy marks: the number in "Chapter 2" is part of what it is.
+    let (mut stem, _) = strip_sure_marks(&stem.to_lowercase());
+    let family = Family::of_ext(&ext);
+    let mut version = None;
+    let mut build = Vec::new();
+    let all: Vec<String> = if family == Family::Software {
+        build = builds(&stem);
+        if let Some((v, rest)) = take_nexus(&stem) {
+            version = Some(v);
+            stem = rest;
+        }
+        while let Some((v, rest)) = take_version(&stem, true) {
+            version.get_or_insert(v);
+            stem = rest;
+        }
+        let mut words = product_words(&take_dates(&stem));
+        if is_installer_ext(&ext) {
+            // In an installer's name a number on its own is its version ("winrar-x64-624",
+            // "jdk-17"), or a build date beside it.
+            let number = |w: &String| w.chars().all(|c| c.is_ascii_digit());
+            if words.iter().any(|w| !number(w)) {
+                let found = words
+                    .iter()
+                    .find(|w| number(w))
+                    .and_then(|w| w.parse().ok());
+                if let (None, Some(n)) = (&version, found) {
+                    version = Some(vec![n]);
+                }
+                words.retain(|w| !number(w) && w != "bin");
+            }
+        }
+        words
+    } else {
+        static VEE: OnceLock<Regex> = OnceLock::new();
+        let vee = re(
+            &VEE,
+            r"(^|[\s_\-\.\(])v(\d{1,4}(?:\.\d{1,4}){0,3})($|[\s_\-\.\)])",
+        );
+        if let Some(c) = vee.captures(&stem) {
+            version = Some(c[2].split('.').filter_map(|p| p.parse().ok()).collect());
+            stem = vee.replace(&stem, "$1 $3").to_string();
+        }
+        let mut words = words_of(&stem);
+        if family == Family::Video {
+            words.retain(|w| !VIDEO_QUALITY.contains(&w.as_str()));
+        }
+        words
+    };
+    let archive = Kind::of_ext(&ext) == Kind::Archive;
+    let words: Vec<&str> = all
+        .iter()
+        .map(String::as_str)
+        .filter(|w| !STATE.contains(w) && !(archive && matches!(*w, "main" | "master")))
+        .collect();
+    let mut sorted = words.clone();
+    sorted.sort_unstable();
+    Identity {
+        family,
+        key: sorted.join(" "),
+        words: words.join(" "),
+        wording: all.join(" "),
+        build,
         version,
     }
 }
@@ -452,6 +655,34 @@ mod tests {
         assert_eq!(cmp_version(&[3, 0], &[3, 0, 0]), Equal);
         assert_eq!(cmp_version(&[3, 0, 20], &[3, 0, 9]), Greater);
         assert_eq!(cmp_version(&[2301], &[2408]), Less);
+    }
+
+    #[test]
+    fn identities() {
+        let same = |a: &str, b: &str| {
+            let (a, b) = (identity(a), identity(b));
+            assert_eq!((&a.family, &a.key), (&b.family, &b.key));
+        };
+        let differ = |a: &str, b: &str| assert_ne!(identity(a).key, identity(b).key, "{a} {b}");
+        same("7z2301-x64.exe", "7z2408-x64.msi");
+        same("vlc-3.0.20-win64.exe", "vlc-setup.exe");
+        same("Invoice March 2024.pdf", "March 2024 Invoice.pdf");
+        same("Thesis.docx", "Thesis final (2).docx");
+        same("repo-main.zip", "repo-master.zip");
+        same("app-2024-03-01.zip", "app-20240512.zip");
+        differ("Chapter 2.pdf", "Chapter 3.pdf");
+        differ("Chapter 32.pdf", "Chapter 64.pdf");
+        differ("Invoice 2024-03.pdf", "Invoice 2024-04.pdf");
+        differ("IMG_0001.jpg", "IMG_0002.jpg");
+        differ("img0001.zip", "img0002.zip");
+        differ("Show S01E01.mkv", "Show S01E02.mkv");
+        differ("data.part1.rar", "data.part2.rar");
+        assert_eq!(identity("Report v2.pdf").version, Some(vec![2]));
+        assert_eq!(identity("Report 1.2.pdf").version, None);
+        let n = identity("0.9.5 ValheimPlus Windows Client-4-0-9-5-1-1615635599.zip");
+        assert_eq!(n.words, "valheimplus client");
+        assert_eq!(n.version, Some(vec![0, 9, 5, 1]));
+        assert_eq!(identity("setup.exe").key, "");
     }
 
     #[test]

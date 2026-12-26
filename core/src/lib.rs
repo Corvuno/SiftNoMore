@@ -67,20 +67,22 @@ pub fn run(
     }
 
     // Duplicates are looked for when asked. Installer versions are needed for old downloads too
-    // ("a newer version is here"), so names are compared either way; contents only for copies
-    // and same-content groups.
-    let kinds = &req.settings.kinds;
-    let content = req.find_dupes && (kinds.copies || kinds.same_content);
-    let mut dupe_settings = req.settings.dupes(content);
+    // ("a newer version is here"), so names are compared for that as well; contents only for
+    // duplicates.
+    let settings = &req.settings;
+    let mut dupe_settings = settings.dupes(req.find_dupes);
     if !req.find_dupes {
-        dupe_settings.similar = 0;
+        dupe_settings.alike = dupes::Alike::Off;
     }
+    dupe_settings.variants =
+        req.find_old || (req.find_dupes && settings.compare == presets::Compare::Advanced);
     let hashing = dupes::Hashing {
         cancel,
         progress: &|done, total| progress(Progress::Comparing { done, total }),
         fresh,
     };
-    let (mut groups, hashed) = dupes::find(&files, &dupe_settings, cache, &hashing);
+    let origin = |f: &FileEntry| scan::read_origin(&f.path).map(|(_, detail)| detail);
+    let (mut groups, hashed) = dupes::find(&files, &dupe_settings, cache, &hashing, &origin);
     result.stats.hashed_bytes = hashed;
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         result.cancelled = true;
@@ -103,7 +105,7 @@ pub fn run(
         Vec::new()
     };
     if req.find_dupes {
-        groups.retain(|g| kinds.wants(g.kind));
+        groups.retain(|g| settings.wants(g.kind));
     } else {
         groups.clear();
     }
@@ -239,13 +241,84 @@ mod tests {
     }
 
     #[test]
+    fn easy_shows_identical_files_under_any_name_and_nothing_else() {
+        let d = tempfile::tempdir().unwrap();
+        for (n, c) in [
+            ("WindowsClient.zip", "one content"),
+            ("renamed mirror.zip", "one content"),
+            ("holiday.jpg", "another one"),
+            ("IMG_7.png", "another one"),
+            ("vlc-3.0.9.exe", "old"),
+            ("vlc-3.0.20.exe", "newer"),
+            ("Thesis.docx", "draft"),
+            ("Thesis final.docx", "final text"),
+        ] {
+            std::fs::write(d.path().join(n), c).unwrap();
+        }
+        let mut req = request(d.path(), false, true);
+        req.settings.compare = presets::Compare::Easy;
+        let r = go(&req);
+        assert_eq!(r.groups.len(), 2);
+        assert!(r.groups.iter().all(|g| g.kind == model::GroupKind::Copies));
+        assert_eq!(r.files.len(), 4);
+        req.settings.compare = presets::Compare::Advanced;
+        assert_eq!(go(&req).groups.len(), 4);
+    }
+
+    #[test]
+    fn newer_versions_are_seen_when_only_old_downloads_are_searched() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("vlc-3.0.9.exe"), b"old").unwrap();
+        std::fs::write(d.path().join("vlc-3.0.20.exe"), b"newer").unwrap();
+        for compare in [presets::Compare::Easy, presets::Compare::Advanced] {
+            let mut req = request(d.path(), true, false);
+            req.settings.compare = compare;
+            let r = go(&req);
+            assert!(r.groups.is_empty());
+            assert!(r.old.iter().any(|o| o.signals.iter().any(
+                |s| matches!(s, model::Signal::Superseded { newer } if newer == "vlc-3.0.20.exe")
+            )));
+        }
+    }
+
+    #[test]
+    fn a_result_saved_by_an_older_version_opens() {
+        // As the 26 November version wrote it: no why, strong or newestFirst, and the same
+        // content listed by name and again with every name.
+        let file = |id: u32, name: &str| {
+            format!(
+                r#"{{"id":{id},"path":"C:/d/{name}","dir":"C:/d","name":"{name}","ext":"zip","kind":"archive","size":5,"modified":1,"touched":1}}"#
+            )
+        };
+        let group = |kind: &str, files: &str, key: &str| {
+            format!(
+                r#"{{"kind":"{kind}","files":{files},"suggested":0,"label":"a.zip","fingerprint":"f","key":"{key}","folderPick":null}}"#
+            )
+        };
+        let json = format!(
+            r#"{{"startedAt":1,"finishedAt":2,"folders":[],"files":[{},{},{}],"old":[],"groups":[{},{}],"stats":{{"filesSeen":3,"bytesSeen":15,"foldersSeen":1,"unreadable":0,"hashedBytes":0}},"cancelled":false}}"#,
+            file(0, "a.zip"),
+            file(1, "a (1).zip"),
+            file(2, "b.zip"),
+            group("copies", "[0,1]", "k1"),
+            group("sameContent", "[0,1,2]", "k2"),
+        );
+        let mut r: ScanResult = serde_json::from_str(&json).unwrap();
+        let moved = r.upgrade();
+        assert_eq!(r.groups.len(), 1);
+        assert_eq!(r.groups[0].kind, model::GroupKind::Copies);
+        assert_eq!(r.groups[0].files, vec![0, 1, 2]);
+        assert_eq!(moved.get("k2"), Some(&r.groups[0].key));
+    }
+
+    #[test]
     fn group_keys_follow_the_files() {
         let a = model::group_key(model::GroupKind::Copies, &["C:/B.pdf", "c:/a.pdf"]);
         let b = model::group_key(model::GroupKind::Copies, &["c:/a.pdf", "C:/b.PDF"]);
         assert_eq!(a, b);
         assert_ne!(
             a,
-            model::group_key(model::GroupKind::SameContent, &["c:/a.pdf", "c:/b.pdf"])
+            model::group_key(model::GroupKind::SameName, &["c:/a.pdf", "c:/b.pdf"])
         );
         assert_ne!(a, model::group_key(model::GroupKind::Copies, &["c:/a.pdf"]));
     }

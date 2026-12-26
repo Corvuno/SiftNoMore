@@ -152,18 +152,28 @@ pub fn find(
     s: &OldSettings,
     now: i64,
 ) -> Vec<OldItem> {
+    // In a group of versions, installers of one identity are compared with each other.
     let mut superseded: HashMap<u32, String> = HashMap::new();
     for g in groups.iter().filter(|g| g.kind == GroupKind::Versions) {
-        let newer = &files[g.suggested as usize];
-        let newer_v = names::parse(&newer.name).version.unwrap_or_default();
+        let mut by_identity: HashMap<String, Vec<(u32, Vec<u64>)>> = HashMap::new();
         for &id in &g.files {
             let f = &files[id as usize];
-            if f.kind != Kind::Installer || id == g.suggested {
-                continue;
+            if f.kind == Kind::Installer {
+                let i = names::identity(&f.name);
+                if let Some(v) = i.version {
+                    by_identity.entry(i.key).or_default().push((id, v));
+                }
             }
-            let v = names::parse(&f.name).version.unwrap_or_default();
-            if names::cmp_version(&v, &newer_v) == std::cmp::Ordering::Less {
-                superseded.insert(id, newer.name.clone());
+        }
+        for members in by_identity.values() {
+            let Some((top, top_v)) = members.iter().max_by(|a, b| names::cmp_version(&a.1, &b.1))
+            else {
+                continue;
+            };
+            for (id, v) in members {
+                if names::cmp_version(v, top_v) == std::cmp::Ordering::Less {
+                    superseded.insert(*id, files[*top as usize].name.clone());
+                }
             }
         }
     }
@@ -189,7 +199,8 @@ pub fn find(
             if let Some(folder) = unpacked_into(f, dirs) {
                 signals.push(Signal::Unpacked { folder });
             }
-            let archive_age = months_since(f.modified.max(f.touched), now);
+            // How old the file is, not when it was last opened.
+            let archive_age = months_since(f.modified.max(f.created), now);
             if archive_age >= s.archive_months && age < s.untouched_months {
                 signals.push(Signal::OldArchive {
                     months: archive_age,
@@ -286,15 +297,9 @@ mod tests {
         files[7].kept = true;
         let mut dirs = HashSet::new();
         dirs.insert(norm_path(&format!("{dir}/photos")));
-        let groups = vec![Group {
-            kind: GroupKind::Versions,
-            files: vec![4, 5],
-            suggested: 5,
-            label: "vlc".into(),
-            fingerprint: None,
-            key: String::new(),
-            folder_pick: None,
-        }];
+        // An archive opened lately is still an old archive.
+        files[6].touched = now;
+        let groups = vec![Group::new(GroupKind::Versions, vec![4, 5], 5, "vlc")];
         let inst = Installed::new(&["Steam".into()]);
         let old = find(&files, &dirs, &inst, &groups, &OldSettings::default(), now);
         let get = |id: u32| old.iter().find(|o| o.file == id).map(|o| o.signals.clone());
