@@ -1,5 +1,5 @@
 # Generic Keeper files, copied from https://github.com/Corvuno/Keeper. Never edit these here.
-# Source commit: 7e7b58b
+# Source commit: ab534c6
 agents/builder.md
 agents/checker.md
 agents/designer.md
@@ -23,7 +23,9 @@ skills/codebase-design/DEEPENING.md
 skills/codebase-design/DESIGN-IT-TWICE.md
 skills/codebase-design/SKILL.md
 skills/codebase-design/agents/openai.yaml
+skills/emil-design-eng/RECIPES.md
 skills/emil-design-eng/SKILL.md
+skills/emil-design-eng/TECHNIQUES.md
 skills/find-animation-opportunities/SKILL.md
 skills/frontend-design/LICENSE.txt
 skills/frontend-design/SKILL.md
@@ -92,7 +94,13 @@ skills/impeccable/scripts/live-browser-session.js
 skills/impeccable/scripts/live-browser.js
 skills/impeccable/scripts/modern-screenshot.umd.js
 skills/improve-animations/AUDIT.md
+skills/improve-animations/FIND.md
+skills/improve-animations/INTERRUPT.md
+skills/improve-animations/PERFORMANCE.md
 skills/improve-animations/PLAN-TEMPLATE.md
+skills/improve-animations/REMOVE.md
+skills/improve-animations/REVIEW.md
+skills/improve-animations/RULES.md
 skills/improve-animations/SKILL.md
 skills/improve-codebase-architecture/HTML-REPORT.md
 skills/improve-codebase-architecture/SKILL.md
