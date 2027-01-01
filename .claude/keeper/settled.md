@@ -119,24 +119,30 @@ clicks and works in bulk.
 - **Keep rules for every group in one click:** a chain in a set order (folder order first, then
   "remove from here first" folders, no copy mark, the suggested file, newest and so on), and single rules
   for newest, oldest, largest, smallest, shortest name and shortest path.
+- **One mark per file** (keep, remove, undecided), the same wherever the file shows. Filters never change a
+  mark. A rule never changes what was set by hand or locked. Every change to marks can be undone.
+- **A folder pair** (five or more files twice in the same two folders) is one choice.
 - **More selecting:** protect by path pattern; invert; only selected, undecided or with a selection;
   hide a group as "not duplicates" (remembered); sort groups; old downloads grouped by folder,
   origin, type, extension or reason with one checkbox per group; keyboard review (J/K, 1-9, A, U, N).
 
 ## Acting
 
-- One action per level, as in DupeNoMore: the same file, variants, old downloads. Two levels
-  together never remove both copies of a file one of them keeps.
-- Removed or kept files can be moved to a folder. A kept file can be renamed to its clean name.
-- Filters and the dry run sit in a top bar.
+- Everything that goes is listed on one page ("What goes") before anything happens, from the plan that
+  is then run. Where files go (Recycle Bin, a folder, for good) and what happens to the files that stay
+  (move, clean up the name) is chosen only there. Delete for good is never remembered.
+- A run only touches files the filters show, and only for the result the list was made from: a scan
+  numbers files anew, so after one the list has to be looked at again.
+- Two levels together never remove both copies of a file one of them keeps.
 - Reviewed marks are kept with the saved results.
 
 ## Layout
 
-Jobs as tabs across the top, with the steps Set up › Results › Act in a row. Chosen from
-[four sketches](https://claude.ai/artifact/XJkdkUv9cetyZcYtmTqz7C); not chosen were jobs down the
-side, results with a side panel, and the job written as a sentence. An earlier rebuild on branch
-`claude/project-thread-pmmofg` was set aside and is not a proposal.
+Built on DupeNoMore's interface, after [a clickable sketch](https://claude.ai/artifact/MeepNe4PWSBXJNiXiq9W1C):
+Review (filters and selecting on the left, one list of groups and old downloads), New scan, Compare, What goes,
+and Exceptions, History and Settings at the right of the top bar. It replaced job tabs with the steps Set up,
+Results and Act. Assumed from Kuno's yes to the whole, not said one by one: the sketch's colours (all in one block
+at the top of `ui/style.css`) and jobs picked from a list (one function, `ui/wall.js` and `ui/scan.js` use it).
 
 ## Built, not yet proven in use
 
@@ -144,4 +150,4 @@ Starting points that use may overturn:
 
 - The values behind the sliders and built-in presets (unused 6 months, archives 3 months, duplicates
   from 1 KB, matching on Normal).
-- The look: calm neutral surfaces, one teal accent, follows Windows light and dark, Segoe UI.
+- The look: calm neutral surfaces, one teal accent, light, dark or as Windows, Albert Sans and Archivo.

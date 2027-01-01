@@ -1,6 +1,12 @@
 // Stands in for the Rust side so the window can be tried in a browser. Made-up files only.
+// ?big: 20,000 old files and 5,000 groups. ?away: the E: drive is not plugged in.
 (function () {
   const now = Math.floor(Date.now() / 1000), M = 30 * 86400;
+  const query = new URLSearchParams(location.search);
+  const big = query.has('big'), away = query.has('away');
+  // The same made-up files on every load, so saved marks and screenshots stay put.
+  let seed = 7;
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const D = 'C:\\Users\\Sam\\Downloads';
   const files = [];
   const add = (name, dir, size, ageM, kind, origin, ext) => {
@@ -28,10 +34,10 @@
   old.push({ file: e, signals: [{ type: 'untouched', months: 11 }, { type: 'installed', program: 'Mozilla Firefox (x64 en-US)' }] });
   old.push({ file: h, signals: [{ type: 'untouched', months: 30 }] });
   old.push({ file: j, signals: [{ type: 'untouched', months: 9 }] });
-  for (let n = 0; n < 4000; n++) {
+  for (let n = 0; n < (big ? 19993 : 4000); n++) {
     const ext = ['pdf', 'zip', 'exe', 'jpg', 'docx', 'mp4'][n % 6];
     const kind = { pdf: 'document', zip: 'archive', exe: 'installer', jpg: 'image', docx: 'document', mp4: 'video' }[ext];
-    const id = add(`file-${n}.${ext}`, D + (n % 3 ? '\\Old stuff' : ''), Math.round(Math.random() * 3e8), 6 + (n % 40), kind, n % 4 ? 'example.com' : undefined);
+    const id = add(`file-${n}.${ext}`, D + (n % 3 ? '\\Old stuff' : ''), Math.round(rnd() * 3e8), 6 + (n % 40), kind, n % 4 ? 'example.com' : undefined);
     old.push({ file: id, signals: [{ type: 'untouched', months: 6 + (n % 40) }] });
   }
   groups.push({ kind: 'copies', files: [g, f], suggested: g, label: 'setup.exe', fingerprint: '9e107d9d372bb6826bd81d3542a419d6' });
@@ -64,15 +70,43 @@
     const y = add(`movie-${n}.mkv`, 'E:\\Backup\\Films', 1.4e9, 30, 'video');
     groups.push({ kind: 'copies', files: [x, y], suggested: y, label: `movie-${n}.mkv` });
   }
+  // Up to 5,000 groups for the speed line: pairs in folders of their own, so they stay sheets.
+  if (big) for (let n = 0; groups.length < 5000; n++) {
+    const size = 1000 + Math.round(rnd() * 4e7);
+    const x = add(`photo-${n}.jpg`, `C:\\Users\\Sam\\Pictures\\${n}`, size, 20, 'image');
+    const y = add(`photo-${n} (1).jpg`, D, size, 20, 'image');
+    groups.push({ kind: 'copies', files: [x, y], suggested: x, label: `photo-${n}.jpg`, fingerprint: n.toString(16).padStart(32, '0') });
+  }
   const place = (g) => (g.kind === 'copies' ? 0 : g.strong ? 1 : 2);
   groups.sort((x, y) => place(x) - place(y));
   // ---- Jobs, presets and results ----
-  const gkey = (g) => g.kind + ':' + g.files.map((id) => files[id].path.toLowerCase()).sort().join('|');
+  const gkey = (g, byId = files) => g.kind + ':' + g.files.map((id) => (byId.get ? byId.get(id) : byId[id]).path.toLowerCase()).sort().join('|');
   for (const g of groups) { g.key = gkey(g); g.folderPick = null; }
+  const byIdOf = (r) => new Map(r.files.map((f) => [f.id, f]));
+  // A new scan numbers the files anew, as the app does: each id now stands for the next file.
+  let scans = 0;
+  const renumber = (r) => {
+    const ids = r.files.map((f) => f.id);
+    const to = new Map(ids.map((id, i) => [id, ids[(i + scans) % ids.length]]));
+    const at = (id) => to.get(id);
+    return { ...r,
+      files: r.files.map((f) => ({ ...f, id: at(f.id) })).sort((a, b) => a.id - b.id),
+      old: r.old.map((o) => ({ ...o, file: at(o.file) })),
+      groups: r.groups.map((g) => ({ ...g, files: g.files.map(at), suggested: at(g.suggested), newestFirst: g.newestFirst?.map(at) })) };
+  };
   const used = (gs, os) => { const ids = new Set(os.map((o) => o.file)); for (const g of gs) for (const id of g.files) ids.add(id); return files.filter((f) => ids.has(f.id)); };
-  const fullResult = () => ({ startedAt: now - 7300, finishedAt: now - 7200, folders: [D], files: used(groups, old), old, groups, stats: { filesSeen: 48211, bytesSeen: 312e9, foldersSeen: 3100, unreadable: 0, hashedBytes: 9e9 }, cancelled: false });
+  const within = (path, folder) => path.toLowerCase().startsWith(folder.toLowerCase().replace(/\\+$/, '') + '\\');
+  // What the last scan saw in each folder, by kind.
+  const folderStats = (list, paths, extra) => paths.map((path) => {
+    const kinds = {};
+    let n = 0, bytes = 0;
+    for (const f of list) if (within(f.path, path)) { n++; bytes += f.size; kinds[f.kind] = (kinds[f.kind] || 0) + f.size; }
+    for (const [k, v] of Object.entries(extra[path] || {})) { kinds[k] = (kinds[k] || 0) + v; bytes += v; n += 40; }
+    return { path, files: n, bytes, kinds };
+  });
+  const fullResult = () => ({ startedAt: now - 7300, finishedAt: now - 7200, folders: [D], files: used(groups, old), old, groups, stats: { filesSeen: 48211, bytesSeen: 312e9, foldersSeen: 3100, unreadable: 0, hashedBytes: 9e9, folders: folderStats(used(groups, old), [D, 'D:\\Films', 'E:\\Backup'], { [D]: { document: 9e9, video: 14e9, image: 2e9, other: 1e9 } }) }, cancelled: false });
   const filmGroups = groups.filter((g) => g.label.startsWith('movie-'));
-  const filmsResult = () => ({ startedAt: now - 100, finishedAt: now - 60, folders: ['D:\\Films'], files: used(filmGroups, []), old: [], groups: filmGroups, stats: { filesSeen: 1800, bytesSeen: 900e9, foldersSeen: 40, unreadable: 0, hashedBytes: 3e9 }, cancelled: false });
+  const filmsResult = () => ({ startedAt: now - 100, finishedAt: now - 60, folders: ['D:\\Films'], files: used(filmGroups, []), old: [], groups: filmGroups, stats: { filesSeen: 1800, bytesSeen: 900e9, foldersSeen: 40, unreadable: 0, hashedBytes: 3e9, folders: folderStats(used(filmGroups, []), ['D:\\Films', 'E:\\Backup'], {}) }, cancelled: false });
 
   const BUILTIN = [
     ['quick', 'Quick scan', 'Old files and copies, big files only. Fast: names and sizes first.', true, true, { untouchedMonths: 12, archiveMonths: 6, minSize: 1 << 20, compare: 'easy' }],
@@ -102,11 +136,12 @@
   const norm = (p) => p.replace(/\\/g, '/').toLowerCase();
   const rankOf = (path, order) => { let best = -1, len = -1; order.forEach((f, i) => { const n = norm(f).replace(/\/$/, ''); if (norm(path).startsWith(n + '/') && n.length > len) { len = n.length; best = i; } }); return best < 0 ? null : best; };
   const picks = (r, job) => {
+    const byId = byIdOf(r);
     const order = job.folders.filter((f) => f.active).map((f) => f.path);
     return r.groups.map((g) => {
       if (g.kind !== 'copies') return null;
       let best = null, tied = false;
-      for (const id of g.files) { const rk = rankOf(files[id].path, order); if (rk === null) continue; if (best === null || rk < best.rk) { best = { rk, id }; tied = false; } else if (rk === best.rk) tied = true; }
+      for (const id of g.files) { const rk = rankOf(byId.get(id).path, order); if (rk === null) continue; if (best === null || rk < best.rk) { best = { rk, id }; tied = false; } else if (rk === best.rk) tied = true; }
       return tied || !best ? null : best.id;
     });
   };
@@ -114,6 +149,13 @@
   const counts = () => { const c = {}; for (const j of jobs) { const r = results[j.id]; if (r) c[j.id] = { old: r.old.length, groups: r.groups.length, finishedAt: r.finishedAt, reviewed: states[j.id].reviewed.length }; } return c; };
   const jobOf = (id) => jobs.find((j) => j.id === id);
   const running = new Map();
+  // With ?away the files on E: are marked, and named above the list.
+  const unplugged = (result) => {
+    if (!away || !result) return [];
+    let n = 0;
+    for (const f of result.files) if (f.path.startsWith('E:\\')) { f.away = true; n++; }
+    return n ? [{ path: 'E:\\Backup', files: n }] : [];
+  };
   let histId = 0;
   const disk = new Set(files.map((f) => f.path.toLowerCase()));
   // A small copy of what core/src/plan.rs does, so the Act step can be tried in a browser.
@@ -122,10 +164,17 @@
   const cleanOf = (name) => { const m = name.match(/^(.+?)(?:\s*\(\d{1,3}\)|\s*-\s*(?:copy|kopie)(?:\s*\(\d+\))?|\s\d{1,2})(\.[A-Za-z0-9]+)?$/i); return m ? m[1] + (m[2] || '') : null; };
   const numberedName = (name, n) => name.replace(/(\.[^.]*)?$/, ` (${n})$1`);
   const joinPath = (a, b) => a.replace(/\\+$/, '') + (b ? '\\' + b : '\\');
+  // The app refuses a request made from another result than the one it holds.
+  const sameResult = (r, req) => { if (req.result !== r.finishedAt) throw 'This job was scanned again. Look over the list again.'; };
   const buildPlan = (r, req, job) => {
+    sameResult(r, req);
+    const gone = (f) => away && f.path.startsWith('E:\\');
+    const unreachable = new Set(r.files.filter(gone).map((f) => f.id));
+    const outOfReach = (g) => g.files.some((id) => unreachable.has(id));
+    let awayGroups = 0;
     const order = job.folders.filter((f) => f.active).map((f) => f.path);
     const byId = new Map(r.files.map((f) => [f.id, f]));
-    const locked = new Set([...req.locked, ...r.files.filter((f) => f.kept).map((f) => f.id)]);
+    const locked = new Set([...req.locked, ...r.files.filter((f) => f.kept || gone(f)).map((f) => f.id)]);
     const selD = new Set(req.selectedDupes), selO = new Set(req.selectedOld);
     const goes = [], goSet = new Set(), stays = [], acted = [];
     let undecided = 0;
@@ -135,6 +184,7 @@
       const level = g.kind === 'copies' ? 'sure' : 'notSure';
       const strat = level === 'sure' ? req.sure : req.notSure;
       if (strat === 'leave') continue;
+      if (outOfReach(g)) { awayGroups++; continue; }
       const ids = sg.files.filter((id) => g.files.includes(id) && byId.has(id));
       let remove, keepers;
       if (strat === 'selected') {
@@ -171,7 +221,7 @@
     const taken = new Set(), vacated = new Set();
     const busy = (p) => taken.has(p.toLowerCase()) || (disk.has(p.toLowerCase()) && !vacated.has(p.toLowerCase()));
     const free = (dir, name) => { let p = joinPath(dir, name), n = 1; while (busy(p)) { n++; p = joinPath(dir, numberedName(name, n)); } taken.add(p.toLowerCase()); return p; };
-    const plan = { items: [], ops: [], skipped: [], undecided, wiped, totals: { go: 0, goBytes: 0, stay: 0, keptMoved: 0, renamed: 0 } };
+    const plan = { items: [], ops: [], skipped: [], undecided, away: awayGroups, wiped, totals: { go: 0, goBytes: 0, stay: 0, keptMoved: 0, renamed: 0 } };
     for (const [id, level, g] of goes) {
       const f = byId.get(id);
       let fate = 'recycle', kind = 'recycle', to = null;
@@ -212,14 +262,20 @@
     job_duplicate: ({ id }) => { const j = JSON.parse(JSON.stringify(jobOf(id))); j.id = nextJob++; j.name += ' copy'; j.step = 'setup'; jobs.push(j); states[j.id] = { selOld: [], selDupes: [], reviewed: [], ignored: [] }; results[j.id] = null; return j; },
     job_save: ({ job }) => { if (!job.findOld && !job.findDupes) throw 'A job has to look for at least one thing.'; Object.assign(jobOf(job.id), JSON.parse(JSON.stringify(job))); },
     job_delete: ({ id }) => { jobs.splice(jobs.findIndex((j) => j.id === id), 1); delete results[id]; },
-    job_open: ({ id }) => { const r = results[id]; const d = id === 1 && r ? droppedOnce : 0; droppedOnce = 0; return JSON.stringify({ result: withPicks(r && JSON.parse(JSON.stringify(r)), jobOf(id)), state: states[id], dropped: d }); },
+    job_open: ({ id }) => {
+      const r = results[id];
+      const d = id === 1 && r ? droppedOnce : 0;
+      droppedOnce = 0;
+      const copy = withPicks(r && JSON.parse(JSON.stringify(r)), jobOf(id));
+      return JSON.stringify({ result: copy, state: states[id], dropped: d, away: unplugged(copy) });
+    },
     job_state_save: ({ id, state }) => { states[id] = state; },
     job_picks: ({ id }) => (results[id] ? picks(results[id], jobOf(id)) : []),
     preset_save: ({ name, values }) => { const id = 'u' + (userPresets.length + 1); userPresets.push({ id, name, ...JSON.parse(JSON.stringify(values)) }); return id; },
     preset_rename: ({ id, name }) => { userPresets.find((p) => p.id === id).name = name; },
     preset_delete: ({ id }) => { userPresets.splice(userPresets.findIndex((p) => p.id === id), 1); jobs.forEach((j) => { if (j.preset === id) j.preset = null; }); },
-    keep: ({ paths }) => { for (const p of paths) { ov.kept.unshift({ path: p, at: now }); const fl = files.find((x) => x.path === p); if (fl) fl.kept = true; } for (const r of Object.values(results)) if (r) r.old = r.old.filter((o) => !files[o.file].kept); },
-    unkeep: ({ paths }) => { ov.kept = ov.kept.filter((k) => !paths.includes(k.path)); for (const fl of files) if (paths.includes(fl.path)) fl.kept = false; },
+    keep: ({ paths }) => { for (const p of paths) { ov.kept.unshift({ path: p, at: now }); for (const fl of [...files, ...Object.values(results).flatMap((r) => r?.files || [])]) if (fl.path === p) fl.kept = true; } for (const r of Object.values(results)) if (r) { const byId = byIdOf(r); r.old = r.old.filter((o) => !byId.get(o.file).kept); } },
+    unkeep: ({ paths }) => { ov.kept = ov.kept.filter((k) => !paths.includes(k.path)); for (const fl of [...files, ...Object.values(results).flatMap((r) => r?.files || [])]) if (paths.includes(fl.path)) fl.kept = false; },
     set_setting: ({ key, value }) => { ov.settings[key] = value; },
     plan_act: ({ jobId, req }) => buildPlan(results[jobId], req, jobOf(jobId)),
     act: ({ jobId, req, confirmedDelete }) => {
@@ -228,20 +284,25 @@
       const out = { recycled: 0, moved: 0, renamed: 0, deleted: 0, failed: [] };
       const word = { recycle: 'recycled', move: 'moved', rename: 'renamed', delete: 'deleted' };
       const changed = new Set();
+      const byId = byIdOf(results[jobId]);
+      const gonePaths = new Set();
       for (const op of plan.ops) {
-        const f = files[op.id];
+        const f = byId.get(op.id);
         if (op.kind === 'move') { let to = op.to, n = 1; while (disk.has(to.toLowerCase())) { n++; to = joinPath(dirOf(op.to), numberedName(baseOf(op.from), n)); } op.to = to; disk.add(to.toLowerCase()); }
         if (op.kind === 'rename') disk.add(op.to.toLowerCase());
         disk.delete(op.from.toLowerCase());
         ov.removals.unshift({ id: ++histId, at: now, kind: word[op.kind], path: op.from, to: op.to || null, size: f.size, reason: op.reason, restoredAt: null });
         out[word[op.kind]]++;
         changed.add(op.id);
+        gonePaths.add(f.path);
       }
       for (const [k, r] of Object.entries(results)) {
         if (!r) continue;
-        const groups2 = r.groups.map((g) => ({ ...g, files: g.files.filter((i) => !changed.has(i)) })).filter((g) => g.files.length > 1);
-        groups2.forEach((g) => { g.key = gkey(g); });
-        results[k] = { ...r, files: r.files.filter((f) => !changed.has(f.id)), old: r.old.filter((o) => !changed.has(o.file)), groups: groups2 };
+        const here = byIdOf(r);
+        const left = new Set(r.files.filter((f) => !gonePaths.has(f.path)).map((f) => f.id));
+        const groups2 = r.groups.map((g) => ({ ...g, files: g.files.filter((i) => left.has(i)) })).filter((g) => g.files.length > 1);
+        groups2.forEach((g) => { g.key = gkey(g, here); });
+        results[k] = { ...r, files: r.files.filter((f) => left.has(f.id)), old: r.old.filter((o) => left.has(o.file)), groups: groups2 };
       }
       return out;
     },
@@ -265,10 +326,15 @@
           clearInterval(t);
           running.delete(jobId);
           if (stop) return res(JSON.stringify({ result: null, state: states[jobId], dropped: 0 }));
+          const before = results[jobId]?.finishedAt || 0;
           results[jobId] = jobId === 1 ? fullResult() : filmsResult();
+          results[jobId].finishedAt = Math.max(before + 1, Math.floor(Date.now() / 1000));
           if (job.findOld === false) results[jobId].old = [];
           if (job.settings.compare === 'easy') results[jobId].groups = results[jobId].groups.filter((g) => g.kind === 'copies');
-          res(JSON.stringify({ result: withPicks(JSON.parse(JSON.stringify(results[jobId])), job), state: states[jobId], dropped: 0 }));
+          scans++;
+          results[jobId] = renumber(results[jobId]);
+          const copy = withPicks(JSON.parse(JSON.stringify(results[jobId])), job);
+          res(JSON.stringify({ result: copy, state: states[jobId], dropped: 0, away: unplugged(copy) }));
         }
       }, 150);
     }),
@@ -280,6 +346,8 @@
     show_in_folder: () => {}, open_file: () => {},
   };
   const listeners = {};
+  // For looking at what was asked of the app.
+  window.mock = { ov, states, jobs };
   window.__TAURI__ = {
     core: { invoke: async (cmd, args) => { if (!handlers[cmd]) throw new Error('mock: ' + cmd); return handlers[cmd](args || {}); } },
     event: { listen: async (name, cb) => { listeners[name] = cb; return () => {}; } },
