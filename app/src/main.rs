@@ -401,15 +401,22 @@ async fn job_match(
     .map_err(err)?
 }
 
+#[derive(serde::Serialize)]
+struct Marked {
+    mark: i64,
+    groups: Vec<Group>,
+}
+
 /// Says what files of a result are to each other. Files not read before are read in full once, so
-/// that they are known again under another name or in another place. Gives the new groups.
+/// that they are known again under another name or in another place. Gives the new groups, and the
+/// mark's id so it can be taken back.
 #[tauri::command]
 async fn mark_files(
     handle: tauri::AppHandle,
     id: i64,
     files: Vec<u32>,
     relation: Relation,
-) -> Res<Vec<Group>> {
+) -> Res<Marked> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
         not_scanning(&app, id)?;
@@ -456,7 +463,7 @@ async fn mark_files(
             .iter()
             .filter_map(|f| Some((f.id, f.md5.clone()?)))
             .collect();
-        {
+        let mark = {
             let mut results = app.results.lock().unwrap();
             let r = results.get_mut(&id).ok_or("Scan or open this job first.")?;
             set_prints(r, &chosen, &known);
@@ -465,9 +472,10 @@ async fn mark_files(
                 .map_err(err)?;
             let names: Vec<&str> = chosen.iter().map(|f| f.name.as_str()).collect();
             db.add_mark(&names.join(", "), &Mark { relation, contents })
-                .map_err(err)?;
-        }
-        match_again(&app, id, |_| {})
+                .map_err(err)?
+        };
+        let groups = match_again(&app, id, |_| {})?;
+        Ok(Marked { mark, groups })
     })
     .await
     .map_err(err)?

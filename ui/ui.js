@@ -48,6 +48,7 @@ const GROUP = {
   similarName: { chip: 'Similar names', how: 'Names that are alike', tip: 'Another format, build or wording of one thing, or names that are nearly the same' },
 };
 const WHY_GROUP = { sameName: 'same name', version: 'other version', build: 'other build', format: 'other format', wording: 'other wording', alike: 'alike names', size: 'similar size', site: 'same site' };
+const LOOSENESS = ['Tightest', 'Tight', 'Normal', 'Loose', 'Loosest'];
 const REASON = {
   superseded: { chip: 'Newer here', head: 'A newer version is here', text: (s) => `${s.newer} is here` },
   installed: { chip: 'Installed', head: 'The program is installed', text: (s) => `${s.program} installed` },

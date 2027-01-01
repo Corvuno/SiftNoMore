@@ -18,7 +18,6 @@ const MIN_STEPS = [0, 1024, 10240, 102400, 1 << 20, 10 << 20, 100 << 20];
 const MAX_STEPS = [0, 1 << 20, 10 << 20, 100 << 20, 1 << 30, 10 * 2 ** 30];
 const nearest = (steps, v) => steps.reduce((bi, s, i) => (Math.abs(s - v) < Math.abs(steps[bi] - v) ? i : bi), 0);
 const monthsText = (v) => `${v} month${v === 1 ? '' : 's'}`;
-const LOOSENESS = ['Tightest', 'Tight', 'Normal', 'Loose', 'Loosest'];
 
 // The sliders. `toUi` and `fromUi` map the setting to the slider position and back.
 const SLIDERS = {

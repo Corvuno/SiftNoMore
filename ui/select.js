@@ -254,6 +254,13 @@ const Select = (() => {
     return new RegExp(/[*?]/.test(norm) ? '^' + body + '$' : body, 'i');
   }
 
+  // Whether a file is protected: by a pattern, by lying outside the only folders that may be
+  // cleaned, or by being larger than a size.
+  function protectTest({ patterns = [], only = [], above = 0 }) {
+    const res = patterns.map(patternRegex).filter(Boolean);
+    return (f) => res.some((re) => re.test(f.path)) || (only.length > 0 && !only.some((p) => inFolder(f, p))) || (above > 0 && f.size > above);
+  }
+
   // "Name or folder": plain text matches anywhere in the path; * and ? work as wildcards.
   function textTest(q) {
     q = (q || '').trim().toLowerCase();
@@ -272,7 +279,7 @@ const Select = (() => {
   const extOf = (f) => (f.ext ? '.' + f.ext : '(no extension)');
   const originOf = (f) => f.origin || '(not known)';
 
-  const newFilter = () => ({ kinds: [], why: [], types: [], state: '', text: '', exts: [], dirs: [], origins: [], hideDirs: [], lo: null, hi: null, from: '', to: '', used: 0, picked: false, singles: false });
+  const newFilter = () => ({ kinds: [], why: [], types: [], state: '', text: '', exts: [], dirs: [], origins: [], lo: null, hi: null, from: '', to: '', used: 0, picked: false, every: false, many: '', fresh: false, known: false });
   // Filters read back from what was saved: anything missing or odd is left at its start.
   function filterFrom(saved) {
     const F = newFilter();
@@ -284,13 +291,13 @@ const Select = (() => {
     return F;
   }
 
-  const BIT = { why: 1, types: 2, size: 4, text: 8, exts: 16, dirs: 32, origins: 64, hideDirs: 128, date: 256, used: 512, picked: 1024 };
+  const BIT = { why: 1, types: 2, size: 4, text: 8, exts: 16, dirs: 32, origins: 64, date: 128, used: 256, picked: 512, fresh: 1024 };
   const dayStart = (s, end) => (s ? Math.floor(new Date(s + (end ? 'T23:59:59' : 'T00:00:00')).getTime() / 1000) : null);
 
   // Which filters a file fails, as bits.
   function failTest(F, env) {
     const set = (a) => (a.length ? new Set(a) : null);
-    const why = set(F.why), types = set(F.types), exts = set(F.exts), dirs = set(F.dirs), origins = set(F.origins), hide = set(F.hideDirs);
+    const why = set(F.why), types = set(F.types), exts = set(F.exts), dirs = set(F.dirs), origins = set(F.origins);
     const text = textTest(F.text);
     const from = dayStart(F.from), to = dayStart(F.to, true);
     const usedBefore = F.used ? env.now - F.used * 30.4 * DAY : null;
@@ -303,11 +310,11 @@ const Select = (() => {
       if (exts && !exts.has(extOf(f))) m |= BIT.exts;
       if (dirs && !dirs.has(f.dir)) m |= BIT.dirs;
       if (origins && !origins.has(originOf(f))) m |= BIT.origins;
-      if (hide && hide.has(f.dir)) m |= BIT.hideDirs;
       if ((from !== null && f.modified < from) || (to !== null && f.modified > to)) m |= BIT.date;
       // "Last used" speaks about old downloads only.
       if (usedBefore !== null && o && f.touched > usedBefore) m |= BIT.used;
       if (F.picked && !env.picked.has(f.id)) m |= BIT.picked;
+      if (F.fresh && !f.new) m |= BIT.fresh;
       return m;
     };
   }
@@ -326,11 +333,76 @@ const Select = (() => {
     };
   }
 
+  // ---------- Folders on and off ----------
+
+  // `switches` maps folders to on (true) or off (false). The nearest one above a folder decides,
+  // so subfolders follow and can still be switched on their own. Gives a test for a folder.
+  function folderTest(switches) {
+    const at = new Map(Object.entries(switches || {}).map(([p, on]) => [normDir(p), !!on]));
+    if (!at.size) return () => true;
+    const known = new Map();
+    return (dir) => {
+      let on = known.get(dir);
+      if (on === undefined) {
+        on = true;
+        for (let d = normDir(dir); d; d = d.includes('\\') ? d.slice(0, d.lastIndexOf('\\')) : '') {
+          if (at.has(d)) { on = at.get(d); break; }
+        }
+        known.set(dir, on);
+      }
+      return on;
+    };
+  }
+  // The switches after one is pressed: what was set below it follows it again, and a switch that
+  // says what the folder above it says already is not kept.
+  function switchFolder(switches, path, on) {
+    const me = normDir(path);
+    const out = Object.fromEntries(Object.entries(switches).filter(([p]) => normDir(p) !== me && !normDir(p).startsWith(me + '\\')));
+    if (folderTest(out)(path) !== on) out[path] = on;
+    return out;
+  }
+  // The folders of the files, as a tree with counts: [{path, name, files, kids}]. A folder that
+  // holds nothing but one other folder is written as one line with it, unless it was scanned.
+  function folderTree(dirs, roots) {
+    const top = { path: '', kids: new Map(), files: 0 };
+    const starts = roots.map(normDir);
+    for (const [dir, n] of dirs) {
+      const parts = dir.replace(/\\+$/, '').split('\\');
+      let at = top;
+      let path = '';
+      for (const part of parts) {
+        path = path ? path + '\\' + part : part;
+        const key = part.toLowerCase();
+        if (!at.kids.has(key)) at.kids.set(key, { path, name: part, files: 0, own: 0, kids: new Map() });
+        at = at.kids.get(key);
+        at.files += n;
+      }
+      at.own = (at.own || 0) + n;
+    }
+    const tidy = (node) => {
+      let x = node;
+      while (!x.own && x.kids.size === 1 && !starts.includes(normDir(x.path))) {
+        const kid = [...x.kids.values()][0];
+        x = { ...kid, name: x.name + '\\' + kid.name };
+      }
+      return { path: x.path, name: x.name, files: x.files, kids: [...x.kids.values()].map(tidy).sort((p, q) => p.name.localeCompare(q.name)) };
+    };
+    return [...top.kids.values()].map(tidy).sort((p, q) => p.name.localeCompare(q.name));
+  }
+
+  // ---------- What is shown ----------
+
+  const MANY = { 2: (n) => n === 2, 3: (n) => n >= 3 && n <= 5, 6: (n) => n >= 6 };
+  const manyOf = (n) => (n === 2 ? '2' : n <= 5 ? '3' : '6');
+
   // What the filters show, and what each choice would leave, counted over the other filters.
+  // A group shows whole when one of its files fits; `fit` has the files that do. Counts are of
+  // groups and old downloads; the sizes are of files.
   // `data`: {files: Map, old: [{file, signals}], groups}.
-  // `env`: {marks, ignored: Set, reviewed: Set, picked: Set, now}.
+  // `env`: {marks, ignored: Set, reviewed: Set, picked: Set, now, on: folder -> whether it is on}.
   function visible(data, F, env) {
     const fails = failTest(F, env);
+    const on = env.on || (() => true);
     const oldOf = new Map(data.old.map((o) => [o.file, o]));
     const masks = new Map();
     const maskOf = (id) => {
@@ -338,56 +410,85 @@ const Select = (() => {
       if (m === undefined) { m = fails(data.files.get(id), oldOf.get(id)); masks.set(id, m); }
       return m;
     };
-    const out = { groups: [], old: [], totalGroups: 0, counts: { kinds: {}, why: {}, types: {}, state: {}, size: new Array(24).fill(0), exts: new Map(), dirs: new Map(), origins: new Map() } };
+    const out = { groups: [], old: [], totalGroups: 0, known: 0, fresh: 0, fit: new Set(), dirs: new Map(), counts: { kinds: {}, why: {}, types: {}, state: {}, many: {}, size: new Array(24).fill(0), exts: new Map(), dirs: new Map(), origins: new Map() } };
     const c = out.counts;
-    const universe = new Set(); // files the file filters count over
     const inc = (o, k) => (o[k] = (o[k] || 0) + 1);
+    const incMap = (m, k) => m.set(k, (m.get(k) || 0) + 1);
     const wantKind = (k) => !F.kinds.length || F.kinds.includes(k);
-    // "Last used" is about old downloads, so it never hides a file of a group.
-    const inGroup = (id) => !(maskOf(id) & ~BIT.used);
+    const sized = new Set(); // files the size bars count, each once
+    const inDirs = new Set();
+    const countDir = (f) => { if (!inDirs.has(f.id)) { inDirs.add(f.id); incMap(out.dirs, f.dir); } };
+    const valuesOf = (f, o) => [
+      ['types', BIT.types, f.kind], ['exts', BIT.exts, extOf(f)], ['dirs', BIT.dirs, f.dir], ['origins', BIT.origins, originOf(f)],
+      ...(o ? o.signals.map((s) => ['why', BIT.why, s.type]) : []),
+    ];
+    const add = (what, v) => (c[what] instanceof Map ? incMap(c[what], v) : inc(c[what], v));
+    const count = (id) => { if (!sized.has(id)) { sized.add(id); c.size[bucket(data.files.get(id).size)]++; } };
+    // With "every file", type and size have to fit all files of a group.
+    const everyBits = F.every ? BIT.types | BIT.size : 0;
+    // The files of a group that fit when one filter is left out; none when the group does not.
+    // "Last used" is about old downloads, so it never leaves out a file of a group.
+    const fitting = (ids, without) => {
+      const must = everyBits & ~without;
+      if (must && ids.some((id) => maskOf(id) & must)) return [];
+      return ids.filter((id) => !(maskOf(id) & ~(BIT.used | without)));
+    };
 
     for (const g of data.groups) {
       if (env.ignored.has(g.key)) continue;
-      const all = g.files.filter((id) => data.files.has(id));
-      if (all.length < 2) continue;
+      const there = g.files.filter((id) => data.files.has(id));
+      if (there.length < 2) continue;
+      for (const id of there) countDir(data.files.get(id));
+      // A folder that is off counts as not scanned.
+      const ids = there.filter((id) => on(data.files.get(id).dir));
+      if (ids.length < 2) continue;
+      if (g.known) { out.known++; if (!F.known) continue; }
       out.totalGroups++;
-      // The text filter shows the whole group when one of its files matches.
-      const pass = all.filter((id) => !(maskOf(id) & ~(BIT.used | BIT.text)));
-      const ids = pass.length && (!F.text || pass.some((id) => !(maskOf(id) & BIT.text))) ? pass : [];
-      const enough = ids.length >= (F.singles ? 2 : 1);
-      const states = groupStates(ids.length ? ids : all, all, env.marks, env.reviewed.has(g.key));
+      if (ids.some((id) => data.files.get(id).new)) out.fresh++;
+      const fit = fitting(ids, 0);
+      const states = groupStates(ids, there, env.marks, env.reviewed.has(g.key));
       const stateOk = !F.state || states[F.state];
-      if (enough && stateOk) inc(c.kinds, g.kind);
+      const manyOk = !F.many || MANY[F.many](ids.length);
+      if (fit.length && stateOk && manyOk) inc(c.kinds, g.kind);
       if (!wantKind(g.kind)) continue;
-      if (enough) for (const s of STATES) if (states[s]) inc(c.state, s);
-      if (stateOk) for (const id of all) universe.add(id);
-      if (enough && stateOk) out.groups.push({ g, ids });
+      if (fit.length && manyOk) for (const s of STATES) if (states[s]) inc(c.state, s);
+      if (fit.length && stateOk) inc(c.many, manyOf(ids.length));
+      if (!stateOk || !manyOk) continue;
+      // What each choice would leave: every value once per group.
+      const values = new Map();
+      for (const id of ids) {
+        for (const [what, bit, v] of valuesOf(data.files.get(id), oldOf.get(id))) {
+          if (!values.has(what)) values.set(what, { fit: new Set(fitting(ids, bit)), seen: new Set(), all: new Set(), bit });
+          const x = values.get(what);
+          x.all.add(v);
+          if (x.fit.has(id)) x.seen.add(v);
+        }
+      }
+      for (const [what, x] of values) if (!(everyBits & x.bit) || x.all.size === 1) for (const v of x.seen) add(what, v);
+      for (const id of fitting(ids, BIT.size)) count(id);
+      if (!fit.length) continue;
+      out.groups.push({ g, ids });
+      for (const id of fit) out.fit.add(id);
     }
 
     for (const o of data.old) {
       const f = data.files.get(o.file);
       if (!f || f.kept) continue;
+      countDir(f);
+      if (!on(f.dir)) continue;
+      if (f.new) out.fresh++;
+      if (F.many) continue;
       const m = env.marks.get(f.id);
+      const mask = maskOf(f.id);
       const states = { none: !m, some: !!m, nokeep: m === 'remove' };
       const stateOk = !F.state || !!states[F.state];
-      if (!maskOf(f.id) && stateOk) inc(c.kinds, 'old');
+      if (!mask && stateOk) inc(c.kinds, 'old');
       if (!wantKind('old')) continue;
-      if (!maskOf(f.id)) for (const s of Object.keys(states)) if (states[s]) inc(c.state, s);
+      if (!mask) for (const s of Object.keys(states)) if (states[s]) inc(c.state, s);
       if (!stateOk) continue;
-      universe.add(f.id);
-      if (!maskOf(f.id)) out.old.push(o);
-    }
-
-    for (const id of universe) {
-      const m = maskOf(id);
-      const f = data.files.get(id);
-      const only = (bit) => !(m & ~(bit | (oldOf.has(id) ? 0 : BIT.used)));
-      if (only(BIT.types)) inc(c.types, f.kind);
-      if (only(BIT.why) && oldOf.has(id)) for (const s of oldOf.get(id).signals) inc(c.why, s.type);
-      if (only(BIT.size)) c.size[bucket(f.size)]++;
-      if (only(BIT.exts)) c.exts.set(extOf(f), (c.exts.get(extOf(f)) || 0) + 1);
-      if (only(BIT.dirs)) c.dirs.set(f.dir, (c.dirs.get(f.dir) || 0) + 1);
-      if (only(BIT.origins)) c.origins.set(originOf(f), (c.origins.get(originOf(f)) || 0) + 1);
+      for (const [what, bit, v] of valuesOf(f, o)) if (!(mask & ~bit)) add(what, v);
+      if (!(mask & ~BIT.size)) count(f.id);
+      if (!mask) { out.old.push(o); out.fit.add(f.id); }
     }
 
     out.ids = new Set();
@@ -400,11 +501,12 @@ const Select = (() => {
   const outside = (marks, shownIds, has) => marks.ids('remove').filter((id) => has(id) && !shownIds.has(id)).length;
 
   // The files that are somewhere to be seen: in the old list, or in a group that is not ignored.
-  // A file in neither (a tighter slider) keeps its mark but is counted nowhere.
-  function listed(data, ignored) {
+  // A file in neither (a tighter slider), or in a folder that is off, keeps its mark but is
+  // counted nowhere. `on(id)` says its folder is on.
+  function listed(data, ignored, on = () => true) {
     const out = new Set(data.old.map((o) => o.file));
     for (const g of data.groups) if (!ignored.has(g.key)) for (const id of g.files) out.add(id);
-    return out;
+    return new Set([...out].filter(on));
   }
 
   // Files the plan leaves alone because every group they are in holds a file on a drive that is
@@ -445,6 +547,7 @@ const Select = (() => {
       removal: run.removal === 'move' ? { type: 'move', to: run.moveTo, keepStructure: run.keepStructure } : { type: run.removal },
       moveKept: run.moveKept ? run.moveKeptTo : null,
       renameKept: run.renameKept,
+      betterNames: Object.fromEntries(Object.entries(run.betterNames || {}).filter(([id]) => files.has(Number(id)))),
       shownGroups,
       shownOld,
       selectedDupes: [...new Set(shownGroups.flatMap((x) => x.files))].filter((id) => removed.has(id)),
@@ -484,7 +587,7 @@ const Select = (() => {
     return [...by.values()].filter((p) => p.groups.length >= min);
   }
 
-  return { createMarks, CHAIN_RULES, DEFAULT_CHAIN, QUICK, chainOf, pick, hasCopyMark, patternRegex, textTest, bucket, extOf, originOf, newFilter, filterFrom, visible, groupStates, outside, listed, stuckFiles, actRequest, runWords, folderPairs };
+  return { createMarks, CHAIN_RULES, DEFAULT_CHAIN, QUICK, chainOf, pick, hasCopyMark, patternRegex, protectTest, folderTest, switchFolder, folderTree, textTest, bucket, extOf, originOf, newFilter, filterFrom, visible, groupStates, outside, listed, stuckFiles, actRequest, runWords, folderPairs };
 })();
 
 if (typeof module !== 'undefined') module.exports = Select;

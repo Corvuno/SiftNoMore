@@ -18,6 +18,7 @@ The overview every conversation starts from. One screen; what is no longer true 
   everything: 1 MB minimum, versions for installers only, and the rest behind a filter.
 
 - The window on DupeNoMore's layout: one Review page, What goes, Compare, light and dark (#7), 2027-01-01.
+- DupeNoMore's filters and logic that suit files, with folders on and off and the slider on the results, 2027-01-01.
 
 ## Weak
 
