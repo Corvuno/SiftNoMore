@@ -51,6 +51,8 @@ pub struct ShownGroup {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ActRequest {
+    /// `finished_at` of the result the file numbers below come from: every scan numbers anew.
+    pub result: Option<i64>,
     /// Copies: the same file.
     pub sure: Strategy,
     /// Variants.
@@ -317,6 +319,15 @@ fn pick_by(
                 .then(a.id.cmp(&b.id))
         })
         .map(|f| f.id)
+}
+
+/// Whether the request is about this result. With another one its numbers would point at other
+/// files. Deleting for good can't be undone, so there the request has to say which result it means.
+pub fn is_about(req: &ActRequest, result: &ScanResult) -> bool {
+    match req.result {
+        Some(at) => at == result.finished_at,
+        None => req.removal != Removal::Delete,
+    }
 }
 
 /// Works out the plan. `exists` says whether a path is taken on disk.
@@ -696,6 +707,30 @@ mod tests {
             groups: vec![group("g", GroupKind::Copies, vec![0, 1])],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_request_about_another_scan_is_known() {
+        let r = ScanResult {
+            finished_at: 20,
+            ..two_copies()
+        };
+        let about = |result, removal| {
+            let req = ActRequest {
+                result,
+                removal,
+                ..Default::default()
+            };
+            is_about(&req, &r)
+        };
+        assert!(about(Some(20), Removal::Delete));
+        assert!(!about(Some(10), Removal::Delete));
+        assert!(!about(Some(10), Removal::Recycle));
+        assert!(!about(None, Removal::Delete));
+        assert!(about(None, Removal::Recycle));
+        // The name the window sends it by.
+        let sent: ActRequest = serde_json::from_str(r#"{"result":20}"#).unwrap();
+        assert_eq!(sent.result, Some(20));
     }
 
     #[test]

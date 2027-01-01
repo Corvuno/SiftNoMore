@@ -742,12 +742,17 @@ fn cancel_scan(app: State<App>, job_id: i64) {
 
 // ----- Act -----
 
-/// The plan for what the window has chosen on the Act step, made from the job's saved result.
+/// What the scan saw of each file: path, size and modified time.
+type Seen = HashMap<u32, (String, u64, i64)>;
+
+/// The plan for what the window has chosen on the Act step, made from the job's saved result, and
+/// what that same result says of each file.
 fn make_plan(
     app: &App,
     job_id: i64,
     mut req: sift_core::plan::ActRequest,
-) -> Res<sift_core::plan::Plan> {
+) -> Res<(sift_core::plan::Plan, Seen)> {
+    not_scanning(app, job_id)?;
     let job = app
         .db
         .lock()
@@ -761,11 +766,14 @@ fn make_plan(
     let result = results
         .get_mut(&job_id)
         .ok_or("Scan or open this job first.")?;
+    if !sift_core::plan::is_about(&req, result) {
+        return Err("The results changed since you chose. Look at them again first.".into());
+    }
     // A drive can have been pulled out since the job was opened.
     sift_core::mark_away(result);
-    Ok(sift_core::plan::build(result, &req, &|p| {
-        std::path::Path::new(p).exists()
-    }))
+    let plan = sift_core::plan::build(result, &req, &|p| std::path::Path::new(p).exists());
+    let of = |f: &FileEntry| (f.id, (f.path.clone(), f.size, f.modified));
+    Ok((plan, result.files.iter().map(of).collect()))
 }
 
 /// What Go would do, without doing any of it: the dry run.
@@ -775,9 +783,11 @@ async fn plan_act(
     job_id: i64,
     req: sift_core::plan::ActRequest,
 ) -> Res<sift_core::plan::Plan> {
-    tauri::async_runtime::spawn_blocking(move || make_plan(&handle.state::<App>(), job_id, req))
-        .await
-        .map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || {
+        make_plan(&handle.state::<App>(), job_id, req).map(|(plan, _)| plan)
+    })
+    .await
+    .map_err(err)?
 }
 
 #[derive(Serialize)]
@@ -837,20 +847,7 @@ async fn act(
         if req.removal == Removal::Delete && !confirmed_delete {
             return Err("Deleting for good has to be confirmed first.".to_string());
         }
-        let plan = make_plan(&app, job_id, req)?;
-        // What the scan saw of each file, to notice changes.
-        let seen: HashMap<u32, (String, u64, i64)> = app
-            .results
-            .lock()
-            .unwrap()
-            .get(&job_id)
-            .map(|r| {
-                r.files
-                    .iter()
-                    .map(|f| (f.id, (f.path.clone(), f.size, f.modified)))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let (plan, seen) = make_plan(&app, job_id, req)?;
         let mut out = ActOutcome {
             recycled: 0,
             moved: 0,
