@@ -106,6 +106,7 @@ mod tests {
             kept: false,
             away: false,
             md5: None,
+            is_new: false,
         }
     }
 

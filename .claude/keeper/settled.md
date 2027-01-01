@@ -81,6 +81,13 @@ every file that can match; moving the slider, or switching off a check (alike na
 download site), matches those again without a scan. Selections and marks on groups that drop out of
 sight are kept. Which installer is replaced by a newer one goes by the scan, not by the slider.
 
+**What files are to each other is said once.** "Not related" keeps two files out of one group of
+variants at every step; "variants" marks a group as known until a new file or a second copy joins it.
+It goes by what is in the files, so it holds after a move or a new name, and in every job. Files not
+read before are read in full once, when they are marked. The last thing said counts.
+
+**New files** are those the job's scan before this one did not see, or that changed since.
+
 One slider, "How loosely to match" (Tightest to Loosest), sets how freely Advanced matches. Each
 step finds what the tighter one finds and more. Numbered and dated series (chapters, episodes,
 invoices, screenshots) are never variants, and names that are only alike never tie more than a

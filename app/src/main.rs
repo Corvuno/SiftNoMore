@@ -9,7 +9,8 @@ mod installed;
 
 use db::{Db, Job, JobCounts, JobFolder, JobState, UserPreset};
 use serde::Serialize;
-use sift_core::model::{Group, ScanResult};
+use sift_core::marks::{Mark, Marks, Relation};
+use sift_core::model::{FileEntry, Group, ScanResult};
 use sift_core::presets::{Checks, Preset, PresetValues};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -281,8 +282,45 @@ fn job_picks(app: State<App>, id: i64) -> Res<Vec<Option<u32>>> {
         .unwrap_or_default())
 }
 
-/// The slider and the checks on the results: matches the variants again without a scan, and keeps
-/// the setting with the job. Gives the new groups. The marks on files and groups stay as saved.
+fn marks_of(db: &Db) -> Res<Marks> {
+    let saved = db.marks().map_err(err)?;
+    let marks: Vec<Mark> = saved.into_iter().map(|m| m.mark).collect();
+    Ok(Marks::new(&marks))
+}
+
+/// Matches the variants of a job's result again, without a scan, and saves it. The marks on files
+/// and groups stay as saved.
+fn match_again(
+    app: &App,
+    id: i64,
+    change: impl FnOnce(&mut sift_core::presets::JobSettings),
+) -> Res<Vec<Group>> {
+    let mut results = app.results.lock().unwrap();
+    let r = results.get_mut(&id).ok_or("Scan or open this job first.")?;
+    let db = app.db.lock().unwrap();
+    let job = db.job(id).map_err(err)?.ok_or("That job is gone.")?;
+    let Some(mut settings) = r.matched.as_ref().map(|m| m.settings.clone()) else {
+        return Err(NO_MATCH.into());
+    };
+    change(&mut settings);
+    sift_core::regroup(r, settings.looseness, settings.checks, &marks_of(&db)?);
+    sift_core::keep::apply_folder_picks(r, &order_of(&job));
+    let state = db.job_result(id).map(|(_, s)| s).unwrap_or_default();
+    save_result(&db, id, r, &state);
+    Ok(r.groups.clone())
+}
+
+const NO_MATCH: &str = "These results can't be matched again. Scan with Advanced first.";
+
+fn not_scanning(app: &App, id: i64) -> Res<()> {
+    if app.running.lock().unwrap().contains_key(&id) {
+        return Err("This job is scanning. Wait until it is done.".into());
+    }
+    Ok(())
+}
+
+/// The slider and the checks on the results. Gives the new groups and keeps the setting with the
+/// job, for its next scan.
 #[tauri::command]
 async fn job_match(
     handle: tauri::AppHandle,
@@ -292,29 +330,107 @@ async fn job_match(
 ) -> Res<Vec<Group>> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
-        if app.running.lock().unwrap().contains_key(&id) {
-            return Err("This job is scanning. Wait until it is done.".into());
-        }
-        let mut job = {
-            let db = app.db.lock().unwrap();
-            db.job(id).map_err(err)?.ok_or("That job is gone.")?
-        };
-        let mut results = app.results.lock().unwrap();
-        let r = results.get_mut(&id).ok_or("Scan or open this job first.")?;
-        if !sift_core::regroup(r, looseness, checks) {
-            return Err("These results can't be matched again. Scan with Advanced first.".into());
-        }
-        sift_core::keep::apply_folder_picks(r, &order_of(&job));
-        job.settings.looseness = looseness;
-        job.settings.checks = checks;
+        not_scanning(&app, id)?;
+        let groups = match_again(&app, id, |s| {
+            s.looseness = looseness;
+            s.checks = checks;
+        })?;
         let db = app.db.lock().unwrap();
-        db.save_job(&job).map_err(err)?;
-        let state = db.job_result(id).map(|(_, s)| s).unwrap_or_default();
-        save_result(&db, id, r, &state);
-        Ok(r.groups.clone())
+        if let Some(mut job) = db.job(id).map_err(err)? {
+            job.settings.looseness = looseness;
+            job.settings.checks = checks;
+            db.save_job(&job).map_err(err)?;
+        }
+        Ok(groups)
     })
     .await
     .map_err(err)?
+}
+
+/// Says what files of a result are to each other. Files not read before are read in full once, so
+/// that they are known again under another name or in another place. Gives the new groups.
+#[tauri::command]
+async fn mark_files(
+    handle: tauri::AppHandle,
+    id: i64,
+    files: Vec<u32>,
+    relation: Relation,
+) -> Res<Vec<Group>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        not_scanning(&app, id)?;
+        let mut chosen: Vec<FileEntry> = {
+            let results = app.results.lock().unwrap();
+            let r = results.get(&id).ok_or("Scan or open this job first.")?;
+            if r.matched.is_none() {
+                return Err(NO_MATCH.into());
+            }
+            let of = |f: &&FileEntry| files.contains(&f.id);
+            r.files.iter().filter(of).cloned().collect()
+        };
+        let cache = app.db.lock().unwrap().hash_cache().map_err(err)?;
+        let fresh = Mutex::new(Vec::new());
+        let hashing = sift_core::dupes::Hashing {
+            cancel: &AtomicBool::new(false),
+            progress: &|_, _| {},
+            fresh: Some(&fresh),
+        };
+        for f in chosen.iter_mut().filter(|f| f.md5.is_none()) {
+            let meta =
+                std::fs::metadata(&f.path).map_err(|_| format!("{} can't be read.", f.path))?;
+            if meta.len() != f.size || sift_core::scan::secs(meta.modified()) != f.modified {
+                return Err(format!(
+                    "{} changed since the scan. Scan again first.",
+                    f.path
+                ));
+            }
+            f.md5 = sift_core::dupes::fingerprint(f, &cache, &hashing);
+            if f.md5.is_none() {
+                return Err(format!("{} can't be read.", f.path));
+            }
+        }
+        let mut contents: Vec<(u64, String)> = chosen
+            .iter()
+            .filter_map(|f| Some((f.size, f.md5.clone()?)))
+            .collect();
+        contents.sort();
+        contents.dedup();
+        if contents.len() < 2 {
+            return Err("Choose at least two files that differ.".into());
+        }
+        let known: HashMap<u32, Option<String>> =
+            chosen.iter().map(|f| (f.id, f.md5.clone())).collect();
+        {
+            let mut results = app.results.lock().unwrap();
+            let r = results.get_mut(&id).ok_or("Scan or open this job first.")?;
+            for f in &mut r.files {
+                if let Some(md5) = known.get(&f.id) {
+                    f.md5 = md5.clone();
+                }
+            }
+            let mut db = app.db.lock().unwrap();
+            db.upsert_hashes(&fresh.into_inner().unwrap())
+                .map_err(err)?;
+            let names: Vec<&str> = chosen.iter().map(|f| f.name.as_str()).collect();
+            db.add_mark(&names.join(", "), &Mark { relation, contents })
+                .map_err(err)?;
+        }
+        match_again(&app, id, |_| {})
+    })
+    .await
+    .map_err(err)?
+}
+
+/// What was said about files, oldest first.
+#[tauri::command]
+fn marks(app: State<App>) -> Res<Vec<db::SavedMark>> {
+    app.db.lock().unwrap().marks().map_err(err)
+}
+
+/// Takes back something said about files. The groups follow at the next match or scan.
+#[tauri::command]
+fn unmark(app: State<App>, mark: i64) -> Res<()> {
+    app.db.lock().unwrap().remove_mark(mark).map_err(err)
 }
 
 // ----- Presets -----
@@ -504,6 +620,13 @@ async fn scan(handle: tauri::AppHandle, job_id: i64) -> Res<String> {
                 find_old: job.find_old,
                 find_dupes: job.find_dupes,
                 settings: job.settings.clone(),
+                marks: db
+                    .marks()
+                    .map_err(err)?
+                    .into_iter()
+                    .map(|m| m.mark)
+                    .collect(),
+                seen: db.seen(job_id).map_err(err)?,
                 now: db::now(),
             };
             (job, req, db.hash_cache().map_err(err)?)
@@ -541,6 +664,7 @@ async fn scan(handle: tauri::AppHandle, job_id: i64) -> Res<String> {
         prune_state(&mut state, &result);
         sift_core::keep::apply_folder_picks(&mut result, &order_of(&job));
         save_result(&db, job_id, &result, &state);
+        let _ = db.save_seen(job_id, &std::mem::take(&mut result.seen));
         drop(db);
         app.results.lock().unwrap().insert(job_id, result.clone());
         serde_json::to_string(&Opened {
@@ -939,6 +1063,9 @@ fn main() {
             job_state_save,
             job_picks,
             job_match,
+            mark_files,
+            marks,
+            unmark,
             preset_save,
             preset_rename,
             preset_delete,

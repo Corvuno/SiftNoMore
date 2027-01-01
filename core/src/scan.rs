@@ -33,7 +33,7 @@ pub fn norm_path(p: &str) -> String {
     p.replace('\\', "/").to_lowercase()
 }
 
-pub(crate) fn secs(t: std::io::Result<SystemTime>) -> i64 {
+pub fn secs(t: std::io::Result<SystemTime>) -> i64 {
     t.ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_secs() as i64)
@@ -217,6 +217,7 @@ pub fn walk(
                 kept: false,
                 away: false,
                 md5: None,
+                is_new: false,
             };
             if !filters.allows(&entry) {
                 continue;

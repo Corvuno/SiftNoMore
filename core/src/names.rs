@@ -542,9 +542,90 @@ pub fn version_text(v: &[u64]) -> String {
         .join(".")
 }
 
+/// Words a program or camera gives a file when it has no name for it.
+const NO_NAME: &[&str] = &[
+    "download",
+    "document",
+    "file",
+    "untitled",
+    "unnamed",
+    "image",
+    "img",
+    "scan",
+    "photo",
+    "foto",
+    "picture",
+    "new",
+    "naamloos",
+    "bestand",
+    "afbeelding",
+    "attachment",
+    "bijlage",
+    "tmp",
+    "temp",
+];
+
+/// Whether a file name tells nothing about the file: a code, a number, "download (3)". A date
+/// does tell something.
+pub fn says_little(name: &str) -> bool {
+    let stem = split_ext(name).0.to_lowercase();
+    let (base, _) = strip_copy_marks(&stem);
+    let solid: String = base.chars().filter(|c| c.is_alphanumeric()).collect();
+    let digits = solid.chars().filter(char::is_ascii_digit).count();
+    let total = solid.chars().count();
+    if digits == total {
+        let part = |r: std::ops::Range<usize>| solid.get(r).and_then(|s| s.parse::<u32>().ok());
+        let date = matches!(part(0..4), Some(1900..=2099))
+            && matches!(part(4..6), Some(1..=12))
+            && matches!(part(6..8), Some(1..=31));
+        return !date;
+    }
+    let code = total >= 6 && digits > 0 && solid.chars().all(|c| c.is_ascii_hexdigit());
+    // Letters and digits that keep taking turns in one long word.
+    let word = |w: &str| {
+        let kinds: Vec<bool> = w.chars().map(|c| c.is_ascii_digit()).collect();
+        kinds.len() >= 10 && kinds.windows(2).filter(|k| k[0] != k[1]).count() >= 4
+    };
+    let words: Vec<&str> = base
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let nothing = |w: &&str| {
+        NO_NAME.contains(&w.trim_end_matches(|c: char| c.is_ascii_digit())) || {
+            w.chars().all(|c| c.is_ascii_digit())
+        }
+    };
+    code || words.iter().all(|w| word(w)) || words.iter().all(nothing)
+}
+
 #[cfg(test)]
 mod tests {
     use super::clean_name;
+
+    #[test]
+    fn names_that_say_little() {
+        for n in [
+            "a8f3e2.pdf",
+            "3f2504e0-4f89-11d3-9a0c-0305e82c3301.zip",
+            "1234567.pdf",
+            "download (3).pdf",
+            "Untitled.docx",
+            "IMG_2041.jpg",
+            "xk3f9qz81lmp.zip",
+        ] {
+            assert!(super::says_little(n), "{n}");
+        }
+        for n in [
+            "Invoice March.pdf",
+            "20261201_224519.jpg",
+            "2024-05-12.pdf",
+            "vlc-3.0.20.exe",
+            "facade.pdf",
+            "Scan passport.pdf",
+        ] {
+            assert!(!super::says_little(n), "{n}");
+        }
+    }
 
     #[test]
     fn clean_names_drop_copy_marks_and_keep_case() {
