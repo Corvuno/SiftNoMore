@@ -6,6 +6,11 @@ use crate::model::{FileEntry, GroupKind, ScanResult};
 use crate::scan::norm_path;
 use std::collections::HashMap;
 
+/// Whether a file is in a folder or in one of its subfolders.
+pub fn is_inside(path: &str, folder: &str) -> bool {
+    folder_rank(path, std::slice::from_ref(&folder.to_string())).is_some()
+}
+
 /// The place of a file in the folder order: the index of the deepest folder it sits in (0 is the
 /// top of the list), or None when it sits in none of them.
 pub fn folder_rank(path: &str, order: &[String]) -> Option<usize> {
@@ -99,6 +104,7 @@ mod tests {
             origin: None,
             origin_detail: None,
             kept: false,
+            away: false,
         }
     }
 

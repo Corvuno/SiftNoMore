@@ -137,6 +137,7 @@ pub fn run(
                 origin: None,
                 origin_detail: None,
                 kept: false,
+                away: false,
             },
         );
         if let Some(Some((host, detail))) = origins.get(&id).cloned() {
@@ -152,12 +153,60 @@ pub fn run(
     result
 }
 
+/// A scanned folder that can't be found now, and how many files of a result are in it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AwayFolder {
+    pub path: String,
+    pub files: usize,
+}
+
+/// Marks the files whose scanned folder can't be found: its drive is not connected, so nobody can
+/// tell whether they are still there. Gives the folders it is about.
+pub fn mark_away(result: &mut ScanResult) -> Vec<AwayFolder> {
+    let there: Vec<bool> = result
+        .folders
+        .iter()
+        .map(|f| std::path::Path::new(f).is_dir())
+        .collect();
+    let mut count = vec![0; there.len()];
+    for f in &mut result.files {
+        f.away = false;
+        if there.iter().all(|t| *t) {
+            continue;
+        }
+        // Scanned folders can overlap: a file is only out of reach when all of its folders are.
+        let mut home = None;
+        for (i, folder) in result.folders.iter().enumerate() {
+            if keep::is_inside(&f.path, folder) {
+                home = Some(i);
+                if there[i] {
+                    break;
+                }
+            }
+        }
+        if let Some(i) = home.filter(|&i| !there[i]) {
+            f.away = true;
+            count[i] += 1;
+        }
+    }
+    let folders = result.folders.iter().zip(count);
+    folders
+        .filter(|(_, n)| *n > 0)
+        .map(|(path, files)| AwayFolder {
+            path: path.clone(),
+            files,
+        })
+        .collect()
+}
+
 /// Looks at the files of a saved result on disk and drops every one that is gone or no longer
-/// has the size and modified time the scan saw. Returns how many files were dropped.
+/// has the size and modified time the scan saw. Returns how many files were dropped. Files that
+/// are `away` are left as they are, so mark those first.
 pub fn recheck(result: &mut ScanResult) -> usize {
     let gone: HashSet<u32> = result
         .files
         .par_iter()
+        .filter(|f| !f.away)
         .filter(|f| match std::fs::metadata(&f.path) {
             Ok(m) => !m.is_file() || m.len() != f.size || scan::secs(m.modified()) != f.modified,
             Err(_) => true,
@@ -238,6 +287,59 @@ mod tests {
         std::fs::write(d.path().join("c.pdf"), b"other bytes now").unwrap();
         assert_eq!(recheck(&mut r), 1);
         assert!(r.groups.is_empty());
+    }
+
+    #[test]
+    fn a_folder_that_is_away_keeps_its_files() {
+        let d = tempfile::tempdir().unwrap();
+        let (here, usb) = (d.path().join("here"), d.path().join("usb"));
+        for dir in [&here, &usb] {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("a.pdf"), b"same bytes").unwrap();
+        }
+        std::fs::write(here.join("b.pdf"), b"same bytes").unwrap();
+        let mut req = request(&here, false, true);
+        req.folders.push(scan::ScanFolder {
+            path: usb.to_string_lossy().to_string(),
+            recursive: true,
+        });
+        let mut r = go(&req);
+        assert_eq!(r.groups[0].files.len(), 3);
+        assert!(mark_away(&mut r).is_empty());
+        // The scan says what each folder holds, and that survives being saved.
+        let text = serde_json::to_string(&r).unwrap();
+        assert!(text.contains(r#""kinds":{"document":20}"#));
+        let saved: ScanResult = serde_json::from_str(&text).unwrap();
+        let files: Vec<u64> = saved.stats.folders.iter().map(|t| t.files).collect();
+        assert_eq!(files, [2, 1]);
+
+        // The drive is pulled out, and a file elsewhere is really deleted.
+        let off = d.path().join("unplugged");
+        std::fs::rename(&usb, &off).unwrap();
+        std::fs::remove_file(here.join("b.pdf")).unwrap();
+        let away = mark_away(&mut r);
+        assert_eq!(away.len(), 1);
+        assert_eq!(
+            (away[0].path.as_str(), away[0].files),
+            (req.folders[1].path.as_str(), 1)
+        );
+        assert_eq!(recheck(&mut r), 1);
+        assert_eq!(r.groups[0].files.len(), 2);
+
+        // It is back: everything is as it was.
+        std::fs::rename(&off, &usb).unwrap();
+        assert!(mark_away(&mut r).is_empty());
+        assert!(r.files.iter().all(|f| !f.away));
+        assert_eq!(recheck(&mut r), 0);
+
+        // A scanned subfolder that was deleted is not away: the folder around it is there.
+        r.folders = vec![
+            d.path().to_string_lossy().to_string(),
+            usb.to_string_lossy().to_string(),
+        ];
+        std::fs::remove_dir_all(&usb).unwrap();
+        assert!(mark_away(&mut r).is_empty());
+        assert_eq!(recheck(&mut r), 1);
     }
 
     #[test]

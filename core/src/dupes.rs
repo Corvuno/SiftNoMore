@@ -990,6 +990,7 @@ mod tests {
                 origin: None,
                 origin_detail: None,
                 kept: false,
+                away: false,
             });
         }
         Fixture { _dir: d, files }
@@ -1176,6 +1177,7 @@ mod tests {
                     origin: None,
                     origin_detail: (!url.is_empty()).then(|| format!("File: {url}")),
                     kept: false,
+                    away: false,
                 }
             })
             .collect()
@@ -1428,6 +1430,7 @@ mod tests {
                         origin: None,
                         origin_detail: Some("File: https://videolan.org/x".into()),
                         kept: false,
+                        away: false,
                     }
                 })
                 .collect()

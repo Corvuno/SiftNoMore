@@ -37,6 +37,8 @@ The overview every conversation starts from. One screen; what is no longer true 
 
 ## Noticed, not yet raised or settled
 
+- Act doesn't look whether the file that stays is still on disk. If it was deleted by hand after the job
+  was opened, removing the others takes the last copy (to the Recycle Bin, by default).
 - With "As I selected", a group can lose every copy: SpaceWastNoMore warns in the confirmation but does not
   block it (the user decides every removal).
 - Old downloads on the Act step start at "Leave alone", so old files selected on Results do

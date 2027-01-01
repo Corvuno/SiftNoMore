@@ -56,6 +56,9 @@ then scan, then results, and back up to change the settings when the results are
   there is.
 - **Results are always saved**, with what was selected and reviewed. Files removed since are gone
   from them on return. SpaceWastNoMore reopens with the last job.
+- **A drive that isn't connected loses nothing.** When a scanned folder can't be found, its files and
+  their marks stay in the results. Groups with such a file are left alone, because the copy out of
+  reach may no longer exist, and a scan doesn't start until the folder is back or unticked.
 - **Program folders are not skipped** by default; the Folder filter and the skip list cover them.
 
 ## What counts as old

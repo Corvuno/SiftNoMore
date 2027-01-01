@@ -282,6 +282,7 @@ mod tests {
                 origin: None,
                 origin_detail: None,
                 kept: false,
+                away: false,
             }
         };
         let mut files = vec![
@@ -351,6 +352,7 @@ mod tests {
             origin: None,
             origin_detail: None,
             kept: false,
+            away: false,
         };
         assert_eq!(zip_contents_present(&f), None);
         std::fs::create_dir_all(d.path().join("sub")).unwrap();
