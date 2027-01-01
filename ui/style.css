@@ -146,6 +146,17 @@ h3 { font-size:15px; font-weight:600; }
 .where.set input { border-color:var(--acc); }
 .wide-btn { width:100%; height:26px; margin-top:3px; font-size:13px; }
 
+.tick em { margin-left:auto; font-style:normal; color:var(--ink3); }
+#match { padding:5px 0 7px; }
+.m-row { display:flex; align-items:center; gap:10px; font-size:13.5px; margin-bottom:5px; } .m-row label { color:var(--ink2); white-space:nowrap; } .m-row b { font-weight:600; min-width:58px; text-align:right; }
+.dirs { list-style:none; padding:0; max-height:264px; overflow:auto; }
+.dirs li { display:flex; align-items:center; height:26px; padding-left:calc(var(--d)*14px); }
+.dirs li > i { width:22px; flex:none; } .dirs .icon { width:22px; height:24px; }
+.dirs .sw { flex:1; min-width:0; height:24px; font-size:13px; font-weight:400; padding:0 4px; } .dirs .sw:hover:not(:disabled) { background:var(--field); }
+.dirs .sw i { width:28px; height:16px; } .dirs .sw i::after { width:10px; height:10px; } .dirs .sw[aria-checked=true] i::after { transform:translateX(12px); }
+.dirs .sw span { overflow:hidden; text-overflow:ellipsis; } .dirs .sw em { margin-left:auto; font-style:normal; color:var(--ink3); }
+.dirs .sw[aria-checked=false] span { color:var(--ink3); }
+
 #foot { padding:7px 16px 8px; border-top:1px solid var(--line); flex:none; }
 .count { display:flex; align-items:baseline; gap:6px; height:28px; }
 .count h2 { white-space:nowrap; font-size:18px; letter-spacing:-.01em; }
@@ -210,6 +221,8 @@ body.resizing { cursor:col-resize; user-select:none; }
 .frow.keep { background:var(--tint-k); } .frow.remove { background:var(--tint-r); }
 .frow.keep:hover, .frow.remove:hover { box-shadow:inset 0 0 0 1px var(--edge); }
 .frow.picked { box-shadow:inset 0 0 0 2px var(--pick-edge); }
+/* shown to compare with: it does not fit the filters itself */
+.frow.aside > :is(.c-nm,.c-dir,.c-sz,.c-mo,.c-ty,.c-fr,.c-wy) { opacity:.62; }
 .frow.cur { box-shadow:inset 0 0 0 2px var(--acc); }
 .c-nm { color:var(--ink); font-family:var(--names); font-stretch:90%; font-size:13.5px; }
 .c-nm strong { font-weight:700; }
@@ -422,6 +435,7 @@ body:has(#compare:not([hidden])) #toast { bottom:150px; }
 .list .m { color:var(--ink2); font-size:13px; white-space:nowrap; }
 .list button { height:26px; font-size:13px; flex:none; }
 .list .none { color:var(--ink3); }
+.card h3 { margin-top:20px; }
 .addrow { display:flex; gap:6px; margin-top:8px; } .addrow input { flex:1; }
 .setting { display:flex; justify-content:space-between; align-items:center; gap:24px; flex-wrap:wrap; }
 

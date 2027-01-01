@@ -205,7 +205,9 @@ const extraOf = (r, ids) => {
 // The sheets of the groups, in order: folder pairs and single groups.
 function sheets(r) {
   const groups = shownGroups(r);
-  const pairs = r.only ? [] : Select.folderPairs(groups, (id) => r.files.get(id));
+  const fit = fittingIds(r);
+  // One choice for two folders only where it reaches every file.
+  const pairs = r.only ? [] : Select.folderPairs(groups.filter((x) => x.ids.every((id) => fit.has(id))), (id) => r.files.get(id));
   const paired = new Set(pairs.flatMap((p) => p.groups));
   const list = [
     ...pairs.map((pair) => ({ pair, space: pair.groups.reduce((a, x) => a + extraOf(r, x.ids), 0), name: pair.dirs[0], files: pair.groups.length * 2, order: 0 })),
@@ -305,7 +307,7 @@ function drawWall(top) {
   $('#colhead').hidden = !list.length;
   $('#wall .empty')?.remove();
   if (!list.length) {
-    wall.insertAdjacentHTML('beforeend', `<div class="empty"><h2>Nothing here</h2><p>${filtersActive(r.F) ? 'No file matches these filters.' : 'Nothing is left to go through.'}</p>${filtersActive(r.F) ? '<button class="go" data-clear-all>Show all</button>' : ''}</div>`);
+    wall.insertAdjacentHTML('beforeend', `<div class="empty"><h2>Nothing here</h2><p>${filtersActive(r.F) ? 'No file matches these filters.' : foldersOff(r) ? 'The folders that are on have nothing to go through.' : 'Nothing is left to go through.'}</p>${filtersActive(r.F) ? '<button class="go" data-clear-all>Show all</button>' : foldersOff(r) ? '<button class="go" data-dirs-on>Turn all folders on</button>' : ''}</div>`);
   }
 }
 
@@ -325,7 +327,7 @@ function sheetHead(item) {
   const looked = r.reviewed.has(g.key) ? `<em class="looked" title="You looked at this group">${narrow ? icon('tick') : 'looked at'}</em>` : '';
   // The name gives way when there is little room; what comes after it does not.
   return `<span class="how" title="${esc(g.label + '\n' + tip)}"><b>${esc(g.label)}</b><em>${narrow ? GROUP[g.kind].chip : GROUP[g.kind].how}${weak}</em><em>${size(extraOf(r, ids))} extra</em>${ids.length < total ? `<em>${ids.length} of ${total}${tight ? '' : ' files'}</em>` : ''}${wiped ? `<em class="nokeep" title="No file is kept">${icon('warn')}${tight ? 'None kept' : 'No file is kept'}</em>` : ''}${looked}</span>
-    <span class="tools">${toolBtn('compare', 'Compare')}${narrow ? '' : toolBtn('best', 'Best')}${tight ? '' : toolBtn('off', 'Unselect')}${toolBtn('ignore', tight ? 'Ignore' : 'Ignore group', 'Hide this group. Bring it back under Exceptions')}${narrow || r.only ? '' : toolBtn('only', 'View group')}<button class="icon" data-g="more" tabindex="-1" aria-label="More for this group" title="More" aria-haspopup="true">${icon('dots')}</button></span>`;
+    <span class="tools">${toolBtn('compare', 'Compare')}${narrow ? '' : toolBtn('best', 'Best')}${tight ? '' : toolBtn('off', 'Unselect')}${variant && !narrow ? toolBtn('unrelated', 'Not related', 'These files have nothing to do with each other: never in one group again, in any job') : ''}${toolBtn('ignore', tight ? 'Ignore' : 'Ignore group', 'Hide this group. Bring it back under Exceptions')}${narrow || r.only ? '' : toolBtn('only', 'View group')}<button class="icon" data-g="more" tabindex="-1" aria-label="More for this group" title="More" aria-haspopup="true">${icon('dots')}</button></span>`;
 }
 
 function pairHead(p, open, extra) {
@@ -424,9 +426,10 @@ function rowHtml(id, item, key, oldKey) {
   const dense3 = density() === 3;
   const act = (d, i, t) => `<button data-do="${d}" tabindex="-1" title="${t}" aria-label="${t}">${icon(i)}</button>`;
   const more = details() ? `<span class="c-dt">Created ${day(f.created)}, last used ${day(f.touched)}${item?.g.fingerprint ? ', MD5 ' + item.g.fingerprint : ''}</span>` : '';
-  return `<div class="frow file ${m} ${picked ? 'picked' : ''} ${r.cur === key ? 'cur' : ''}" data-f="${id}" data-k="${esc(key)}">
+  const aside = item && !fittingIds(r).has(id);
+  return `<div class="frow file ${m} ${aside ? 'aside' : ''} ${picked ? 'picked' : ''} ${r.cur === key ? 'cur' : ''}" data-f="${id}" data-k="${esc(key)}">
     <button class="mk ${m || lock ? '' : 'blank'}" data-do="mark" tabindex="-1" aria-label="${label}, ${esc(f.name)}" ${st.cant ? `title="${esc(st.cant)}"` : ''}>${icon(lock ? 'lock' : m === 'keep' ? 'tick' : m === 'remove' ? 'cross' : 'off')}<span>${label}</span></button>
-    <span class="c-nm" title="${esc(f.path)}"><span ${item ? 'data-do="name"' : ''}>${nameHtml(f.name, mates?.map((x) => x.name))}</span>${f.away ? '<span class="tag warn">drive not there</span>' : ''}${isProtected(f) ? '<span class="tag">protected</span>' : ''}</span>
+    <span class="c-nm" title="${esc(f.path)}"><span ${item ? 'data-do="name"' : ''}>${nameHtml(f.name, mates?.map((x) => x.name))}</span>${f.away ? '<span class="tag warn">drive not there</span>' : ''}${isProtected(f) ? '<span class="tag">protected</span>' : ''}${f.new ? '<span class="tag" title="Not there at the scan before">new</span>' : ''}</span>
     <span class="c-dir ${differs((x) => x.dir)}" title="${esc(f.dir)}"><bdi>${esc(f.dir)}</bdi></span>
     <span class="c-sz ${most((x) => x.size)}">${size(f.size)}</span><span class="c-mo ${most((x) => x.modified)}" title="${esc(fullDate(f.modified))}">${day(f.modified)}</span>
     <span class="c-ty ${differs((x) => x.ext)}" title="${esc(KIND_LABEL[f.kind] || f.kind)}">${esc(f.ext)}</span>
@@ -510,7 +513,7 @@ function fileMenu(from, id, item) {
     ['Unselect', () => chooseByHand([[id, 'off']], 'Unselected')],
     null,
     ['Never suggest this file again', () => keepFiles([id]), { disabled: f.kept }],
-    ['Hide this folder', () => setFilter((F) => { F.hideDirs = [...F.hideDirs, f.dir]; }, false)],
+    ['Turn this folder off', () => { setFolder(f.dir, false); toast(`${f.dir} is off: it counts as not scanned.`, { label: 'Turn on', run: () => setFolder(f.dir, true) }); }],
     ['Protect this folder', async () => {
       await addProtect(f.dir + '\\*');
       render();
@@ -545,18 +548,20 @@ function groupAct(item, what, from) {
     changed(res.left ? 'Nothing changed: the folder order does not decide here' : res.changed ? `${Select.QUICK.find((q) => q[0] === name)[1]} kept` : 'Nothing changed: choices made by hand stay');
     if (!res.changed && added.length) wallList.draw();
   };
-  const all = (v, words) => chooseByHand(ids.map((id) => [id, v]), words);
+  const all = (v, words) => chooseByHand(ids.filter((id) => fittingIds(r).has(id)).map((id) => [id, v]), words);
   if (what === 'compare') openCompare(g.key);
   else if (what === 'best') rule('best');
   else if (what === 'mine') rule('mine');
   else if (what === 'off') all('off', 'Unselected');
   else if (what === 'keepall') all('keep', 'All kept');
   else if (what === 'ignore') ignoreGroups([item]);
+  else if (what === 'unrelated') sayRelation(ids, 'unrelated');
   else if (what === 'only') { r.only = item; drawWall(true); drawReview(); }
   else if (what === 'more') {
     menu(from, ['Keep one', ...Select.QUICK.map(([k, label]) => [label, () => rule(k)]), null,
       ['Keep all', () => all('keep', 'All kept')], ['Remove all', () => all('remove', 'All marked remove'), { danger: true }], null,
       ['Unselect', () => all('off', 'Unselected')], ['View group', () => groupAct(item, 'only'), { disabled: !!r.only }],
+      ...(g.kind === 'copies' ? [] : [null, 'These files are, in every job', ['Not related', () => sayRelation(ids, 'unrelated')], ['Known variants', () => sayRelation(ids, 'variants')], null]),
       [r.reviewed.has(g.key) ? 'Mark as not looked at' : 'Mark as looked at', () => toggleLooked(g)]]);
   }
 }
@@ -602,6 +607,7 @@ function wireWall(wall) {
   const pieceOf = (el) => wallList.piece(Number(el.closest('.pc').dataset.p));
   wall.addEventListener('click', (e) => {
     if (e.target.closest('[data-clear-all]')) return clearFilters();
+    if (e.target.closest('[data-dirs-on]')) return allFoldersOn();
     if (!e.target.closest('.pc')) return;
     const r = R();
     const piece = pieceOf(e.target);
@@ -663,13 +669,14 @@ function drawPick() {
   const ids = [...r.picked].filter((id) => r.files.has(id) && shownIds(r).has(id));
   bar.hidden = !ids.length;
   if (!ids.length) return;
-  bar.innerHTML = `<b>${nf.format(ids.length)} picked</b><button data-b="compare" ${ids.length > 1 ? '' : 'disabled'}>Compare</button><button data-b="keep">Keep</button><button data-b="remove">Remove</button><button data-b="off">Unselect</button><button data-b="lock">Lock</button><span class="ps">${size(ids.reduce((a, id) => a + r.files.get(id).size, 0))}</span><button class="icon" data-b="clear" aria-label="Clear picked" title="Clear (Esc)">${icon('cross')}</button>`;
+  bar.innerHTML = `<b>${nf.format(ids.length)} picked</b><button data-b="compare" ${ids.length > 1 ? '' : 'disabled'}>Compare</button><button data-b="keep">Keep</button><button data-b="remove">Remove</button><button data-b="off">Unselect</button><button data-b="lock">Lock</button><button data-b="unrelated" ${ids.length > 1 ? '' : 'disabled'} title="The picked files have nothing to do with each other: never in one group again, in any job">Not related</button><span class="ps">${size(ids.reduce((a, id) => a + r.files.get(id).size, 0))}</span><button class="icon" data-b="clear" aria-label="Clear picked" title="Clear (Esc)">${icon('cross')}</button>`;
   bar.onclick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     const what = b.dataset.b;
     if (what === 'clear') return clearPicks();
     if (what === 'compare') return openCompare(null, ids);
+    if (what === 'unrelated') return sayRelation(ids, 'unrelated');
     chooseByHand(ids.map((id) => [id, what]), `${VERB_SAID[what]}: ${many(ids.length, 'picked file')}`);
   };
 }
@@ -726,7 +733,7 @@ function reviewKey(e) {
   const done = () => e.preventDefault();
   if (e.ctrlKey || e.metaKey) {
     if (k === 'z') { done(); undoStep(); }
-    else if (k === 'a') { done(); for (const id of shownIds(r)) r.picked.add(id); wallList.draw(); drawPick(); }
+    else if (k === 'a') { done(); for (const id of fittingIds(r)) r.picked.add(id); wallList.draw(); drawPick(); }
     return;
   }
   if (e.altKey) return;
@@ -746,7 +753,7 @@ function reviewKey(e) {
   else if (/^[1-9]$/.test(k) && item) {
     const target = item.ids[Number(k) - 1];
     if (target === undefined) return;
-    chooseByHand(item.ids.map((id) => [id, id === target ? 'keep' : 'remove']), `Kept ${r.files.get(target).name}`);
+    chooseByHand(item.ids.filter((id) => id === target || fittingIds(r).has(id)).map((id) => [id, id === target ? 'keep' : 'remove']), `Kept ${r.files.get(target).name}`);
   } else if (k === 'a' && item) groupAct(item, 'mine');
   else if (k === 'u' && item) groupAct(item, 'keepall');
   else if (k === 'i' && item) groupAct(item, 'ignore');

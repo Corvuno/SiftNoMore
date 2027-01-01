@@ -112,8 +112,14 @@ clicks and works in bulk.
 
 - **Table:** wide, a row per file, grouped: name, folder, size, dates, type, origin and reason.
   Columns can be resized and remember their width. The file that stays in a group is green.
-- **Filters:** type, extension, folder and origin (lists with counts), size range, date range, and
-  search.
+- **Filters:** type, extension, folder and origin (lists with counts), size range, date range, search,
+  files per group, and only what is new. Each choice shows how many groups it would leave.
+- **Filters go by whole groups.** A group shows when one of its files fits, with its other files greyed to
+  compare with. Selecting and a run reach only the files that fit; a keep rule weighs the whole group, so
+  it may keep a greyed file, but never removes one.
+  On request, type and size have to fit every file. (This replaces showing only the files that fit.)
+- **Folders on and off** on the results: a folder that is off counts as not scanned, without a new scan.
+  Subfolders follow and can go their own way. Marks in it are kept but do nothing; the job remembers it.
 - **Only what is visible is touched.** Files hidden by a filter are never selected or changed by a
   selection action, because nobody has seen them.
 - **Keep rules for every group in one click:** a chain in a set order (folder order first, then
@@ -122,7 +128,7 @@ clicks and works in bulk.
 - **One mark per file** (keep, remove, undecided), the same wherever the file shows. Filters never change a
   mark. A rule never changes what was set by hand or locked. Every change to marks can be undone.
 - **A folder pair** (five or more files twice in the same two folders) is one choice.
-- **More selecting:** protect by path pattern; invert; only selected, undecided or with a selection;
+- **More selecting:** protect by path pattern, by size, or everything outside chosen folders; invert; only selected, undecided or with a selection;
   hide a group as "not duplicates" (remembered); sort groups; old downloads grouped by folder,
   origin, type, extension or reason with one checkbox per group; keyboard review (J/K, 1-9, A, U, N).
 
@@ -133,6 +139,8 @@ clicks and works in bulk.
   (move, clean up the name) is chosen only there. Delete for good is never remembered.
 - A run only touches files the filters show, and only for the result the list was made from: a scan
   numbers files anew, so after one the list has to be looked at again.
+- **Better names** are offered there when a copy that goes says more than the one that stays. A name only
+  changes after the user picks it.
 - Two levels together never remove both copies of a file one of them keeps.
 - Reviewed marks are kept with the saved results.
 

@@ -77,6 +77,11 @@
     const y = add(`photo-${n} (1).jpg`, D, size, 20, 'image');
     groups.push({ kind: 'copies', files: [x, y], suggested: x, label: `photo-${n}.jpg`, fingerprint: n.toString(16).padStart(32, '0') });
   }
+  // Files the scan before did not see, and groups that only a looser match finds.
+  for (const id of [w1, t2, m3, 20, 21]) files[id].new = true;
+  const loose = (names, from) => { const ids = names.map((n) => add(n, D, 3e6, 4, 'document')); groups.push({ kind: 'similarName', files: ids, suggested: ids[0], label: names[0], why: ['alike'], strong: false, from }); };
+  loose(['budget 2023.xlsx', 'budget 2024.xlsx'], 4);
+  loose(['notes-monday.txt', 'notes-tuesday.txt', 'notes-friday.txt'], 5);
   const place = (g) => (g.kind === 'copies' ? 0 : g.strong ? 1 : 2);
   groups.sort((x, y) => place(x) - place(y));
   // ---- Jobs, presets and results ----
@@ -104,7 +109,7 @@
     for (const [k, v] of Object.entries(extra[path] || {})) { kinds[k] = (kinds[k] || 0) + v; bytes += v; n += 40; }
     return { path, files: n, bytes, kinds };
   });
-  const fullResult = () => ({ startedAt: now - 7300, finishedAt: now - 7200, folders: [D], files: used(groups, old), old, groups, stats: { filesSeen: 48211, bytesSeen: 312e9, foldersSeen: 3100, unreadable: 0, hashedBytes: 9e9, folders: folderStats(used(groups, old), [D, 'D:\\Films', 'E:\\Backup'], { [D]: { document: 9e9, video: 14e9, image: 2e9, other: 1e9 } }) }, cancelled: false });
+  const fullResult = () => ({ startedAt: now - 7300, finishedAt: now - 7200, folders: [D], files: used(groups, old), old, groups: groups.filter((g) => !(g.from > 3)), matched: { settings: baseSettings() }, stats: { filesSeen: 48211, bytesSeen: 312e9, foldersSeen: 3100, unreadable: 0, hashedBytes: 9e9, folders: folderStats(used(groups, old), [D, 'D:\\Films', 'E:\\Backup'], { [D]: { document: 9e9, video: 14e9, image: 2e9, other: 1e9 } }) }, cancelled: false });
   const filmGroups = groups.filter((g) => g.label.startsWith('movie-'));
   const filmsResult = () => ({ startedAt: now - 100, finishedAt: now - 60, folders: ['D:\\Films'], files: used(filmGroups, []), old: [], groups: filmGroups, stats: { filesSeen: 1800, bytesSeen: 900e9, foldersSeen: 40, unreadable: 0, hashedBytes: 3e9, folders: folderStats(used(filmGroups, []), ['D:\\Films', 'E:\\Backup'], {}) }, cancelled: false });
 
@@ -117,7 +122,7 @@
     ['archives', 'Old archives', 'Zip, 7z, rar and the like that are old or already unpacked.', true, false, { untouchedMonths: 12, archiveMonths: 6, extensions: ['zip', '7z', 'rar', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'zst', 'cab'] }],
   ].map(([id, name, description, findOld, findDupes, o]) => ({ id, name, description, findOld, findDupes, settings: baseSettings(o) }));
   function baseSettings(o = {}) {
-    return { untouchedMonths: 6, archiveMonths: 3, minSize: 1024, maxSize: 0, looseness: 3, dateBy: 'modified', dateFrom: null, dateTo: null, extensions: [], skipSystem: false, compare: 'advanced', kinds: { copies: true, versions: true, sameName: true, similarName: true }, ...o };
+    return { untouchedMonths: 6, archiveMonths: 3, minSize: 1024, maxSize: 0, looseness: 3, checks: { name: true, version: true, size: true, site: true }, dateBy: 'modified', dateFrom: null, dateTo: null, extensions: [], skipSystem: false, compare: 'advanced', kinds: { copies: true, versions: true, sameName: true, similarName: true }, ...o };
   }
   const userPresets = [];
   const pool = [D, 'D:\\Films', 'E:\\Backup'];
@@ -221,7 +226,7 @@
     const taken = new Set(), vacated = new Set();
     const busy = (p) => taken.has(p.toLowerCase()) || (disk.has(p.toLowerCase()) && !vacated.has(p.toLowerCase()));
     const free = (dir, name) => { let p = joinPath(dir, name), n = 1; while (busy(p)) { n++; p = joinPath(dir, numberedName(name, n)); } taken.add(p.toLowerCase()); return p; };
-    const plan = { items: [], ops: [], skipped: [], undecided, away: awayGroups, wiped, totals: { go: 0, goBytes: 0, stay: 0, keptMoved: 0, renamed: 0 } };
+    const plan = { items: [], better: [], ops: [], skipped: [], undecided, away: awayGroups, wiped, totals: { go: 0, goBytes: 0, stay: 0, keptMoved: 0, renamed: 0 } };
     for (const [id, level, g] of goes) {
       const f = byId.get(id);
       let fate = 'recycle', kind = 'recycle', to = null;
@@ -242,8 +247,12 @@
       const item = { id, path: f.path, level, group: g.label, fate: 'stays', movedTo: null, renamedTo: null };
       let here = f.path;
       if (req.moveKept) { const to = free(req.moveKept, f.name); vacated.add(f.path.toLowerCase()); plan.ops.push({ id, kind: 'move', from: f.path, to, reason: 'Kept file of ' + g.label }); plan.totals.keptMoved++; item.movedTo = to; here = to; }
-      if (req.renameKept) {
-        const clean = cleanOf(baseOf(here));
+      // A kept file whose name says little, next to a copy that goes and says more.
+      const names = [...new Set(goes.filter((x) => x[2] && x[2] === g && g.kind === 'copies').map((x) => cleanOf(byId.get(x[0]).name) || byId.get(x[0]).name))].filter((n) => /^(setup|windowsclient)/i.test(f.name) && n.length > f.name.length);
+      if (names.length) plan.better.push({ id, path: f.path, names });
+      const wanted = names.includes(req.betterNames?.[id]) ? req.betterNames[id] : null;
+      if (req.renameKept || wanted) {
+        const clean = wanted || cleanOf(baseOf(here));
         if (clean) {
           const target = joinPath(dirOf(here), clean).replace(/\\$/, '');
           if (busy(target)) plan.skipped.push({ id, path: f.path, reason: `“${clean}” is already in that folder` });
@@ -256,7 +265,37 @@
     plan.ops.push(...renames);
     return plan;
   };
+  // The app matches the saved files again; here the made-up groups are only sifted.
+  const marks = [];
+  const regroup = (id) => {
+    const r = results[id];
+    if (running.has(id)) throw 'This job is scanning. Wait until it is done.';
+    if (!r?.matched) throw "These results can't be matched again. Scan with Advanced first.";
+    const { looseness, checks } = r.matched.settings;
+    const off = { alike: 'name', version: 'version' };
+    const byPath = new Map(r.files.map((f) => [f.path, f]));
+    const all = groups.map((g) => ({ ...g, files: g.files.map((x) => byPath.get(files[x].path)?.id).filter((x) => x !== undefined), suggested: byPath.get(files[g.suggested].path)?.id, newestFirst: g.newestFirst?.map((x) => byPath.get(files[x].path)?.id) }));
+    const byId = byIdOf(r);
+    r.groups = all.filter((g) => g.files.length > 1 && (g.kind === 'copies' || ((g.from || (g.strong ? 1 : 3)) <= looseness && !(g.why || []).some((w) => off[w] && !checks[off[w]])))).map((g) => {
+      const m = marks.filter((x) => g.files.filter((f) => x.paths.includes(byId.get(f).path)).length > 1).pop();
+      return m?.relation === 'unrelated' ? null : m ? { ...g, known: true } : g;
+    }).filter(Boolean);
+    return JSON.parse(JSON.stringify(withPicks(r, jobOf(id)).groups));
+  };
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const handlers = {
+    job_match: async ({ id, looseness, checks }) => { await wait(120); if (results[id]?.matched) Object.assign(results[id].matched.settings, { looseness, checks }); Object.assign(jobOf(id).settings, { looseness, checks }); return regroup(id); },
+    mark_files: async ({ id, files: ids, relation }) => {
+      await wait(200);
+      const byId = byIdOf(results[id]);
+      const fs = ids.map((x) => byId.get(x));
+      if (fs.length < 2) throw 'Choose at least two files that differ.';
+      const mark = (marks[marks.length - 1]?.id || 0) + 1;
+      marks.push({ id: mark, at: now, label: fs.map((f) => f.name).join(', '), relation, contents: [], paths: fs.map((f) => f.path) });
+      return { mark, groups: regroup(id) };
+    },
+    marks: () => JSON.parse(JSON.stringify(marks)),
+    unmark: ({ mark }) => { marks.splice(marks.findIndex((m) => m.id === mark), 1); },
     overview: () => JSON.parse(JSON.stringify({ ...ov, jobs, counts: counts(), presets: BUILTIN, userPresets })),
     job_create: () => { const q = BUILTIN[1]; let n = 1; while (jobs.some((j) => j.name.toLowerCase() === 'job ' + n)) n++; const j = { id: nextJob++, name: 'Job ' + n, folders: pool.map((path) => ({ path, active: false, recursive: true })), findOld: q.findOld, findDupes: q.findDupes, preset: q.id, settings: JSON.parse(JSON.stringify(q.settings)), step: 'setup', list: 'old' }; jobs.push(j); states[j.id] = { selOld: [], selDupes: [], reviewed: [], ignored: [] }; results[j.id] = null; return JSON.parse(JSON.stringify(j)); },
     job_duplicate: ({ id }) => { const j = JSON.parse(JSON.stringify(jobOf(id))); j.id = nextJob++; j.name += ' copy'; j.step = 'setup'; jobs.push(j); states[j.id] = { selOld: [], selDupes: [], reviewed: [], ignored: [] }; results[j.id] = null; return j; },

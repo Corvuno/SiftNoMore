@@ -144,12 +144,89 @@ test('each count is over the other filters', () => {
   assert.equal(v.counts.why.installed, undefined);
 });
 
-test('a name shows the whole group; a folder filter only its files', () => {
+test('a group shows whole when one file fits, and the files that fit are told apart', () => {
   const d = data();
   const m = marksFor();
-  assert.deepEqual(Select.visible(d, { ...Select.newFilter(), text: 'd:\\docs' }, env(m)).groups[0].ids, [0, 1]);
-  assert.deepEqual(Select.visible(d, { ...Select.newFilter(), dirs: ['D:\\Docs'] }, env(m)).groups[0].ids, [1]);
-  assert.equal(Select.visible(d, { ...Select.newFilter(), dirs: ['D:\\Docs'], singles: true }, env(m)).groups.length, 0);
+  for (const change of [{ text: 'd:\\docs' }, { dirs: ['D:\\Docs'] }]) {
+    const v = Select.visible(d, { ...Select.newFilter(), ...change }, env(m));
+    assert.deepEqual(v.groups[0].ids, [0, 1]);
+    assert.deepEqual([...v.fit], [1]);
+  }
+});
+
+const mixed = () => {
+  const list = [
+    file(0, 'C:\\a', 'x.pdf', { kind: 'document', size: 100 }), file(1, 'C:\\a\\b', 'x.zip', { kind: 'archive', size: 5e6, new: true }),
+    file(2, 'D:\\c', 'y.pdf', { kind: 'document' }), file(3, 'D:\\c', 'z.pdf', { kind: 'document' }), file(4, 'C:\\a', 'w.pdf', { kind: 'document' }),
+  ];
+  return { files: new Map(list.map((f) => [f.id, f])), old: [{ file: 4, signals: [{ type: 'untouched' }] }], groups: [{ key: 'm', kind: 'similarName', files: [0, 1] }, { key: 'd', kind: 'copies', files: [2, 3, 4] }] };
+};
+const keysOf = (v) => v.groups.map((x) => x.g.key);
+
+test('type and size can have to fit one file or every file of a group', () => {
+  const d = mixed(), m = marksFor();
+  const F = { ...Select.newFilter(), types: ['document'] };
+  assert.deepEqual(keysOf(Select.visible(d, F, env(m))), ['m', 'd']);
+  const v = Select.visible(d, { ...F, every: true }, env(m));
+  assert.deepEqual(keysOf(v), ['d']);
+  // No group is all archives, so that choice would leave none.
+  assert.deepEqual([v.counts.types.document, v.counts.types.archive], [2, undefined]);
+});
+
+test('files per group, only new and known variants', () => {
+  const d = mixed(), m = marksFor();
+  const show = (x) => Select.visible(d, { ...Select.newFilter(), ...x }, env(m));
+  assert.deepEqual(show({}).counts.many, { 2: 1, 3: 1 });
+  assert.deepEqual([keysOf(show({ many: '3' })), show({ many: '3' }).old.length], [['d'], 0]);
+  assert.deepEqual([keysOf(show({ fresh: true })), show({}).fresh], [['m'], 1]);
+  d.groups[0].known = true;
+  assert.deepEqual([keysOf(show({})), show({}).known, keysOf(show({ known: true }))], [['d'], 1, ['m', 'd']]);
+});
+
+test('a folder that is off counts as not scanned, subfolders follow or go their own way', () => {
+  const d = mixed(), m = marksFor();
+  const show = (s) => Select.visible(d, Select.newFilter(), env(m, { on: Select.folderTest(s) }));
+  let s = Select.switchFolder({}, 'C:\\a', false);
+  let v = show(s);
+  assert.deepEqual([keysOf(v), v.groups[0].ids, v.old.length], [['d'], [2, 3], 0]);
+  assert.deepEqual([...v.dirs], [['C:\\a', 2], ['C:\\a\\b', 1], ['D:\\c', 2]]);
+  s = Select.switchFolder(s, 'C:\\a\\b', true);
+  assert.deepEqual(['C:\\a', 'C:\\A\\B\\x', 'C:\\ab'].map(Select.folderTest(s)), [false, true, true]);
+  // The folder above takes its subfolders along, and needless switches are not kept.
+  assert.deepEqual(Select.switchFolder(s, 'C:\\a', true), {});
+});
+
+test('a rule weighs the whole group but removes only what it may reach', () => {
+  const m = marksFor();
+  const reach = (id) => id === 2;
+  m.rule([{ ids: [1, 2, 3], pick: first, reach }]);
+  assert.deepEqual([m.get(1), m.get(2), m.get(3)], ['keep', 'remove', '']);
+  const n = marksFor();
+  n.rule([{ ids: [2, 1], pick: first, reach }]);
+  assert.deepEqual([n.get(2), n.get(1)], ['keep', '']);
+});
+
+test('a network folder can be switched off', () => {
+  const dir = '\\\\nas\\share\\Down';
+  const [t] = Select.folderTree(new Map([[dir, 1]]), [dir]);
+  assert.equal(t.path, dir);
+  assert.ok(!Select.folderTest(Select.switchFolder({}, t.path, false))(dir));
+});
+
+test('the folder tree counts up and joins empty steps', () => {
+  const dirs = new Map([['C:\\Users\\S\\Down', 2], ['C:\\Users\\S\\Down\\old', 3], ['D:\\x', 1]]);
+  const t = Select.folderTree(dirs, []);
+  assert.deepEqual(t.map((n) => [n.name, n.path, n.files]), [['C:\\Users\\S\\Down', 'C:\\Users\\S\\Down', 5], ['D:\\x', 'D:\\x', 1]]);
+  assert.deepEqual(t[0].kids.map((n) => [n.name, n.files]), [['old', 3]]);
+});
+
+test('files are protected by pattern, by lying outside the folders to clean, and by size', () => {
+  const at = (rules, f) => Select.protectTest(rules)(f);
+  const f = file(1, 'D:\\Docs', 'a.pdf', { size: 50 });
+  assert.ok(!at({}, f));
+  assert.ok(at({ patterns: ['*.pdf'] }, f));
+  assert.ok(at({ only: ['C:\\Down'] }, f) && !at({ only: ['d:\\docs'] }, f));
+  assert.ok(at({ above: 49 }, f) && !at({ above: 50 }, f));
 });
 
 test('no file kept and not looked at can be filtered on', () => {
@@ -229,6 +306,12 @@ test('kept, protected, locked and away files never get into a request as going',
   // Marks that should not exist, as if they slipped through.
   const m = { ids: () => [2, 3, 4, 7, 1], isLocked: (id) => id === 4 };
   assert.deepEqual(request(w, m, everything(w)).selectedDupes, [1]);
+});
+
+test('a better name goes along only for a file of this result', () => {
+  const w = world();
+  const req = Select.actRequest({ ...w, marks: marksFor(), protect: () => false, run: runOf({ betterNames: { 0: 'good.txt', 99: 'x' } }), scope: everything(w) });
+  assert.deepEqual(req.betterNames, { 0: 'good.txt' });
 });
 
 test('a file in no group and no old list is not in a request', () => {

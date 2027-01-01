@@ -5,10 +5,11 @@ let goesSeq = 0;
 const fine = new Set(); // groups where "That is fine" was said
 const openLines = new Set(); // folder pairs opened on this page
 
-// What a run may touch: the shown files, or only the groups it was opened with.
+// What a run may touch: the files that fit the filters, or only the groups it was opened with.
 function runScope(r) {
   if (r.goesOnly) return { groups: r.goesOnly.groups, old: [] };
-  return { groups: shownGroups(r), old: shownOld(r) };
+  const fit = fittingIds(r);
+  return { groups: shownGroups(r).map(({ g, ids }) => ({ g, ids: ids.filter((id) => fit.has(id)) })), old: shownOld(r) };
 }
 const scopeIds = (scope) => new Set([...scope.groups.flatMap((x) => x.ids), ...scope.old.map((o) => o.file)]);
 
@@ -97,13 +98,12 @@ function renderGoes(main) {
     const going = new Set(plan.items.filter((x) => x.fate !== 'stays').map((x) => x.id));
     const wiped = r.result.groups.filter((g) => g.files.length >= 2 && g.files.every((id) => going.has(id)) && !fine.has(g.key));
     const ids = scopeIds(scope);
-    const listed = Select.listed(r.result, r.ignored);
-    const hidden = r.goesOnly ? 0 : Select.outside(r.marks, ids, (id) => listed.has(id) && !r.files.get(id).away);
+    const hidden = r.goesOnly ? 0 : markedOutside(r, ids);
     const notes = [];
     if (r.scanning) notes.push('<div class="g-warn"><div>This job is being scanned, so nothing can be run. Wait for the scan to end, or stop it on New scan.</div></div>');
     // Three by name, so the box never has to scroll; the next ones follow as these are answered.
     if (wiped.length) notes.push(`<div class="g-warn">${wiped.length > 1 ? `<div><span><b>${many(wiped.length, 'group')} with no file kept.</b></span><button class="link" data-best="all">Keep the best of each</button><button class="link" data-fine="all">That is fine for all</button></div>` : ''}${wiped.slice(0, 3).map((g, i) => `<div><span><b>No file of ${esc(g.label)} stays.</b> Every file in the group is set to go.</span><button class="link" data-best="${i}">Keep the best</button><button class="link" data-fine="${i}">That is fine</button></div>`).join('')}</div>`);
-    if (hidden) notes.push(`<div class="g-note">${many(hidden, 'marked file is', 'marked files are')} hidden by the filters and stay. <button class="link" data-showall>Show all</button></div>`);
+    if (hidden) notes.push(`<div class="g-note">${many(hidden, 'marked file does', 'marked files do')} not fit the filters and stay. <button class="link" data-showall>Show all</button></div>`);
     if (r.goesOnly) notes.push('<div class="g-note">Only the identical copies. <button class="link" data-showall>Everything marked</button></div>');
     if (plan.away) notes.push(`<div class="g-note">${many(plan.away, 'group is', 'groups are')} left alone: a file in ${plan.away === 1 ? 'it' : 'them'} is on a drive that is not there.</div>`);
     if (plan.undecided) notes.push(`<div class="g-note">${many(plan.undecided, 'group')} left alone.</div>`);
@@ -134,6 +134,16 @@ function renderGoes(main) {
       lines.push({ h: 34, html: () => `<div class="g-row ${sub ? 'sub' : ''}"><span class="a" title="${esc(f.path + '\n' + beside)}"><b>${esc(f.name)}</b><em>${esc([beside, fateNote(it)].filter(Boolean).join(', '))}</em></span><span class="b" title="${esc(f.dir)}"><bdi>${esc(f.dir)}</bdi></span><span class="c">${size(f.size)}</span><span class="d"><button data-keep="${it.id}">Keep it after all</button></span></div>` });
     };
     const levels = [['sure', 'The same file twice'], ['notSure', 'Variants'], ['old', 'Old downloads']];
+    // Names are only changed after a yes, one by one or all at once.
+    if (plan.better.length) {
+      const all = plan.better.every((x) => A.betterNames[x.id]);
+      lines.push({ h: 34, html: () => `<div class="g-part"><b>Better names</b><span>${many(plan.better.length, 'file')} could take the name of a copy that goes</span><button data-names="all">${all ? 'Use none' : 'Use all'}</button></div>` });
+      for (const x of plan.better) {
+        const now = A.betterNames[x.id];
+        const word = now || x.names[0];
+        lines.push({ h: 34, html: () => `<div class="g-row"><span class="a" title="${esc(x.path)}"><b>${esc(baseName(x.path))}</b><em>becomes ${esc(word)}</em></span><span class="b"><bdi>${esc(dirName(x.path))}</bdi></span><span class="c"></span><span class="d">${x.names.length > 1 ? `<button data-other="${x.id}" aria-haspopup="true">Other name ${icon('down')}</button>` : ''}<button data-name="${x.id}" class="${now ? 'on' : ''}" aria-pressed="${!!now}">${now ? 'Used' : 'Use'}</button></span></div>` });
+      }
+    }
     const pairs = Select.folderPairs(scope.groups, (id) => r.files.get(id));
     for (const [level, title] of levels) {
       let items = plan.items.filter((x) => x.fate !== 'stays' && x.level === level);
@@ -152,7 +162,7 @@ function renderGoes(main) {
       }
       for (const it of items) goLine(it);
     }
-    if (A.moveKept || A.renameKept) {
+    if (A.moveKept || A.renameKept || Object.keys(A.betterNames).length) {
       const skips = new Map(plan.skipped.map((s) => [s.id, s.reason]));
       const stays = plan.items.filter((x) => x.fate === 'stays');
       if (stays.length) part('Files that stay', stays, 'count');
@@ -190,6 +200,17 @@ function renderGoes(main) {
       A.removal = d.to;
       redraw();
       if (d.to === 'move' && !A.moveTo && !await pickFolder('moveTo')) { A.removal = before; redraw(); }
+    } else if (d.names) {
+      const all = plan.better.every((x) => A.betterNames[x.id]);
+      A.betterNames = all ? {} : Object.fromEntries(plan.better.map((x) => [x.id, A.betterNames[x.id] || x.names[0]]));
+      replan().then(settleFocus);
+    } else if (d.name) {
+      const x = plan.better.find((y) => y.id === Number(d.name));
+      if (A.betterNames[x.id]) delete A.betterNames[x.id]; else A.betterNames[x.id] = x.names[0];
+      replan().then(settleFocus);
+    } else if (d.other) {
+      const x = plan.better.find((y) => y.id === Number(d.other));
+      menu(b, ['The name to take', ...x.names.map((n) => [n, () => { A.betterNames[x.id] = n; replan().then(settleFocus); }, { on: A.betterNames[x.id] === n }])]);
     } else if (d.folder) pickFolder(d.folder);
     else if (d.keep) decide([[Number(d.keep), 'keep']], `${r.files.get(Number(d.keep)).name} stays.`);
     else if (d.open) { openLines.has(d.open) ? openLines.delete(d.open) : openLines.add(d.open); build(runScope(r)); }
@@ -247,13 +268,16 @@ async function runIt(r, shown, { req, gen }) {
     await flushState();
     if (refused()) return;
     const before = Math.max(0, ...S.overview.removals.map((x) => x.id));
+    const took = new Set(req.selectedDupes);
+    const kinds = [...new Set(r.result.groups.filter((g) => g.files.some((id) => took.has(id))).map((g) => g.kind)), ...(req.selectedOld.length ? ['old'] : [])];
     const out = await invoke('act', { jobId: r.id, req, confirmedDelete: confirmed });
     r.marks.forgetPast();
+    A.betterNames = {};
     await reloadJob(r.id);
     await loadOverview();
     const done = S.overview.removals.filter((x) => x.id > before);
     const undoable = done.filter((x) => !x.restoredAt && x.kind !== 'deleted' && (x.kind !== 'recycled' || S.overview.canPutBack));
-    r.lastRun = { ids: undoable.map((x) => x.id) };
+    r.lastRun = { ids: undoable.map((x) => x.id), kinds };
     await goTo('review');
     const did = [['recycled', out.recycled], ['moved', out.moved], ['renamed', out.renamed], ['deleted', out.deleted]].filter(([, n]) => n).map(([w, n]) => `${nf.format(n)} ${w}`);
     toast((did.join(', ') || 'Nothing done') + '.' + (out.failed.length ? ` ${out.failed.length} could not be done: ${out.failed[0].error}` : ''),

@@ -8,13 +8,21 @@ function renderExceptions(main) {
   const r = R();
   const ignored = r.result ? r.result.groups.filter((g) => r.ignored.has(g.key)) : [];
   const protect = pref('protect', []);
+  const only = pref('onlyClean', []);
+  const above = pref('protectAbove', 0);
   main.innerHTML = `<div class="page"><header><h1>Exceptions</h1><p class="muted">What SpaceWastNoMore leaves alone.</p></header>
     <section class="card"><h2>Kept files</h2><p>Files you chose to keep. They are never suggested for removal.</p>
       ${listHtml(o.kept.slice(0, 500).map((k, i) => `<li><span class="p" title="${esc(k.path)}">${esc(k.path)}</span><span class="m">${ago(k.at)}</span><button data-unkeep="${i}">Stop keeping</button></li>`), 'None yet. Use “Never suggest this file again” on a file in Review.')}
       ${o.kept.length > 500 ? `<p class="hint">and ${nf.format(o.kept.length - 500)} more</p>` : ''}</section>
     <section class="card"><h2>Protected</h2><p>Files whose path matches one of these can never be removed. Use * for anything, like <b>*\\Photos\\*</b>.</p>
       ${listHtml(protect.map((p, i) => `<li><span class="p" title="${esc(p)}">${esc(p)}</span><button data-unprotect="${i}">Remove</button></li>`), 'Nothing protected.')}
-      <form class="addrow" data-add="protect"><input type="text" placeholder="A path or a pattern" aria-label="A path or a pattern to protect"><button>Add</button></form></section>
+      <form class="addrow" data-add="protect"><input type="text" placeholder="A path or a pattern" aria-label="A path or a pattern to protect"><button>Add</button></form>
+      <h3>Only remove from these folders</h3><p>With a folder here, everything outside it is protected.</p>
+      ${listHtml(only.map((p, i) => `<li><span class="p" title="${esc(p)}">${esc(p)}</span><button data-unonly="${i}">Remove</button></li>`), 'Every folder may be cleaned.')}
+      <div class="addrow"><button data-only>Add a folder…</button></div>
+      <h3>Large files</h3><div class="addrow"><label>Never remove a file larger than <select data-above>${[0, 1, 5, 10, 50, 100].map((g) => `<option value="${g * 2 ** 30}" ${g * 2 ** 30 === above ? 'selected' : ''}>${g ? g + ' GB' : 'no limit'}</option>`).join('')}</select></label></div></section>
+    <section class="card"><h2>What files are to each other</h2><p>What you said once, for every job. It goes by what is in the files, so it holds after a move or a new name.</p>
+      <div id="marks"></div></section>
     <section class="card"><h2>Ignored groups in ${esc(job().name)}</h2><p>Groups you told this job to leave alone.</p>
       ${listHtml(ignored.slice(0, 300).map((g, i) => `<li><span class="p" title="${esc(g.label)}">${GROUP[g.kind].chip}: ${esc(g.label)}</span><button data-unignore="${i}">Bring back</button></li>`), 'None.')}
       ${ignored.length ? `<div class="addrow"><button data-unignore="all">Bring all ${nf.format(ignored.length)} back</button></div>` : ''}</section>
@@ -35,9 +43,18 @@ function renderExceptions(main) {
       await loadOverview();
       redraw();
     } else if (d.unprotect !== undefined) {
-      await savePref('protect', protect.filter((_, i) => i !== Number(d.unprotect)));
-      r.view = null;
+      await saveProtect('protect', protect.filter((_, i) => i !== Number(d.unprotect)));
       redraw();
+    } else if (d.unonly !== undefined) {
+      await saveProtect('onlyClean', only.filter((_, i) => i !== Number(d.unonly)));
+      redraw();
+    } else if (d.only !== undefined) {
+      const p = await invoke('pick_folder').catch(fail);
+      if (!p || only.includes(p)) return;
+      await saveProtect('onlyClean', [...only, p]);
+      redraw();
+    } else if (d.unmark !== undefined) {
+      if (await takeBackRelation(Number(d.unmark))) redraw();
     } else if (d.unskip !== undefined) {
       await invoke('remove_skip', { pattern: o.skip[d.unskip] }).catch(fail);
       await loadOverview();
@@ -49,6 +66,12 @@ function renderExceptions(main) {
       redraw();
     }
   };
+  $('[data-above]', page).onchange = (e) => saveProtect('protectAbove', Number(e.target.value));
+  invoke('marks').then((marks) => {
+    if (!page.isConnected) return;
+    $('#marks', page).innerHTML = listHtml(marks.reverse().slice(0, 300).map((m) => `<li><span class="tag">${m.relation === 'unrelated' ? 'Not related' : 'Variants'}</span><span class="p" title="${esc(m.label)}">${esc(m.label)}</span><span class="m">${ago(m.at)}</span><button data-unmark="${m.id}">Take back</button></li>`), 'Nothing yet. Use “Not related” on a group in Review.')
+      + (marks.length > 300 ? `<p class="hint">and ${nf.format(marks.length - 300)} more</p>` : '');
+  }).catch(fail);
   page.onsubmit = async (e) => {
     e.preventDefault();
     const v = $('input', e.target).value.trim();

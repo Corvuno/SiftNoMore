@@ -3,11 +3,19 @@
 
 // Open panes, the one opened last at the end. When they do not fit, the earlier ones close.
 let panes = ['show', 'select'];
+let openDirs = new Set(); // folders opened in the Folders pane
 let where = ''; // the "In" field: which files the choice buttons reach
 
 const SIZE_AT = (k) => size(1024 * 2 ** k);
 const STATE_LABEL = { none: 'None', some: 'Any', multi: 'Several kept', nokeep: 'No file kept', unseen: 'Not looked at' };
 const USED_LABEL = { 0: 'Any', 6: '6 months ago', 12: '1 year ago', 24: '2 years ago' };
+const MANY_LABEL = { 2: '2 files', 3: '3 to 5', 6: '6 or more' };
+const CHECKS = {
+  name: ['Alike names', 'Names that are only alike. Off leaves the same name and the same thing.'],
+  version: ['Versions', 'Other versions of one thing'],
+  size: ['Size', 'A similar size, as support for a name that says little'],
+  site: ['Site', 'The same download site, as support for a name that says little'],
+};
 const LISTS = { exts: { label: 'Extension', show: (v) => v }, dirs: { label: 'Folder', show: (v) => v }, origins: { label: 'From', show: (v) => v } };
 
 const paneHead = (id, name, cls = '') => `<button class="pane-h ${cls}" data-pane="${id}" aria-controls="p-${id}">${icon('right')}<b>${name}</b><span></span></button>`;
@@ -24,7 +32,7 @@ function setFilter(change, top = true) {
 }
 
 function buildPanel() {
-  $('#filters').innerHTML = `<section>${paneHead('show', 'Show')}<div id="p-show">
+  $('#filters').innerHTML = `<section id="match"></section><section>${paneHead('show', 'Show')}<div id="p-show">
       <div class="opts" id="f-kinds" role="group" aria-label="Kind"></div>
       <div class="ruler"><div class="row"><span>Size</span><span class="nums" id="size-say"></span></div>
         <div id="bars" tabindex="0" role="group" aria-label="Files by size. Drag, or use the arrow keys, to choose a range."></div>
@@ -32,14 +40,18 @@ function buildPanel() {
       <div class="line"><span>Why old</span><div class="opts" id="f-why"></div></div>
       <div class="line"><span>Type</span><div class="opts" id="f-types"></div></div>
       <div class="line"><span>Selection</span><div class="opts" id="f-state"></div></div>
+      <div class="line"><span>Per group</span><div class="opts" id="f-many"></div></div>
+      <label class="tick" id="l-fresh"><input type="checkbox" id="f-fresh"><span>Only what is new since the scan before</span><em></em></label>
       <div class="line wide"><span>Name or folder</span><input type="text" id="f-text" placeholder="* and ? work" spellcheck="false" aria-label="Name or folder"></div>
       ${paneHead('more', 'More', 'small')}<div id="p-more">
         <div class="lists" id="f-lists"></div>
         <div class="line"><span>Modified</span><div class="dates"><input type="date" id="f-from" aria-label="Modified from"><span>to</span><input type="date" id="f-to" aria-label="Modified to"></div></div>
         <div class="line"><span>Last used</span><div class="seg" id="f-used">${Object.entries(USED_LABEL).sort((a, b) => a[0] - b[0]).map(([v, t]) => `<button data-used="${v}" title="${v === '0' ? 'Any time' : 'Old downloads not used since ' + t}">${v === '0' ? 'Any' : t.replace(' ago', '')}</button>`).join('')}</div></div>
         <label class="tick"><input type="checkbox" id="f-picked">Only files picked</label>
-        <label class="tick"><input type="checkbox" id="f-singles">Hide groups left with one file</label>
+        <label class="tick" title="A group shows when one of its files fits. With this on, every file in it has to."><input type="checkbox" id="f-every">Type and size have to fit every file of a group</label>
+        <label class="tick" id="l-known"><input type="checkbox" id="f-known"><span>Show known variants too</span><em></em></label>
       </div></div></section>
+    <section>${paneHead('dirs', 'Folders')}<div id="p-dirs"></div></section>
     <section>${paneHead('select', 'Select')}<div id="p-select">
       <p class="say">Keep one per group</p>
       <div class="grid3" id="rules">${Select.QUICK.map(([k, label]) => `<button data-rule="${k}">${label}</button>`).join('')}</div>
@@ -61,10 +73,14 @@ function buildPanel() {
     if (b.dataset.pick) {
       const [what, v] = b.dataset.pick.split(':');
       return setFilter((F) => {
-        if (what === 'state') F.state = F.state === v ? '' : v;
+        if (what === 'state' || what === 'many') F[what] = F[what] === v ? '' : v;
         else F[what] = F[what].includes(v) ? F[what].filter((x) => x !== v) : [...F[what], v];
       });
     }
+    if (b.dataset.check) { const s = R().result.matched.settings; return matchAgain(s.looseness, { ...s.checks, [b.dataset.check]: !s.checks[b.dataset.check] }); }
+    if (b.dataset.dir !== undefined) return setFolder(b.dataset.dir, b.getAttribute('aria-checked') !== 'true');
+    if (b.dataset.unfold !== undefined) { const p = b.dataset.unfold; openDirs.has(p) ? openDirs.delete(p) : openDirs.add(p); drawDirs(); return; }
+    if (b.dataset.alldirs !== undefined) return allFoldersOn();
     if (b.dataset.used !== undefined) return setFilter((F) => { F.used = Number(b.dataset.used); });
     if (b.dataset.list) return openList(b, b.dataset.list);
     if (b.dataset.rule) return ruleOverShown(b.dataset.rule);
@@ -77,7 +93,7 @@ function buildPanel() {
   $('#f-from').onchange = (e) => setFilter((F) => { F.from = e.target.value; });
   $('#f-to').onchange = (e) => setFilter((F) => { F.to = e.target.value; });
   $('#f-picked').onchange = (e) => setFilter((F) => { F.picked = e.target.checked; });
-  $('#f-singles').onchange = (e) => setFilter((F) => { F.singles = e.target.checked; });
+  for (const k of ['every', 'known', 'fresh']) $('#f-' + k).onchange = (e) => setFilter((F) => { F[k] = e.target.checked; });
   $('#s-where').oninput = (e) => { where = e.target.value; drawSelect(); };
   wireBars($('#bars'));
 }
@@ -120,7 +136,7 @@ function fitPanes() {
   const box = $('#filters');
   const on = new Set(panes);
   const lay = () => {
-    for (const id of ['show', 'more', 'select']) {
+    for (const id of ['show', 'more', 'dirs', 'select']) {
       $('#p-' + id).hidden = !on.has(id);
       $(`[data-pane=${id}]`).setAttribute('aria-expanded', on.has(id));
     }
@@ -162,10 +178,11 @@ function openList(from, key) {
 
 // ---------- The choice buttons ----------
 
-// The shown files the "In" field speaks of.
+// The files the choice buttons reach: those that fit the filters, and the "In" field. The other
+// files of their groups are only shown to compare with.
 function targets() {
   const r = R();
-  const ids = [...shownIds(r)];
+  const ids = [...fittingIds(r)];
   const w = where.trim().toLowerCase();
   if (!w) return ids;
   const test = Select.textTest(w);
@@ -174,9 +191,9 @@ function targets() {
 function openWhere(from) {
   const r = R();
   const dirs = new Map();
-  for (const id of shownIds(r)) { const d = r.files.get(id).dir; dirs.set(d, (dirs.get(d) || 0) + 1); }
+  for (const id of fittingIds(r)) { const d = r.files.get(id).dir; dirs.set(d, (dirs.get(d) || 0) + 1); }
   const set = (v) => { where = v; drawSelect(); };
-  menu(from, ['Which files', ['All shown', () => set(''), { on: !where }],
+  menu(from, ['Which files', ['Every folder', () => set(''), { on: !where }],
     ...[...dirs].sort((a, b) => b[1] - a[1]).slice(0, 200).map(([d, n]) => [d, () => set(d), { note: nf.format(n), on: where === d }])]);
 }
 
@@ -260,22 +277,99 @@ function activeFilters(F) {
   if (F.to) add('Modified to ' + F.to, (x) => { x.to = ''; });
   if (F.used) add('Last used over ' + USED_LABEL[F.used], (x) => { x.used = 0; });
   if (F.picked) add('Only picked', (x) => { x.picked = false; });
-  if (F.singles) add('No single-file groups', (x) => { x.singles = false; });
-  if (F.hideDirs.length) add(many(F.hideDirs.length, 'folder') + ' hidden', (x) => { x.hideDirs = []; });
+  if (F.many) add(`${MANY_LABEL[F.many]} per group`, (x) => { x.many = ''; });
+  if (F.fresh) add('Only new', (x) => { x.fresh = false; });
+  if (F.every && (F.types.length || F.lo !== null)) add('Every file fits', (x) => { x.every = false; });
+  if (F.known) add('Known variants too', (x) => { x.known = false; });
   return out;
 }
 const clearFilters = () => setFilter((F) => Object.assign(F, Select.newFilter()));
+
+// The slider on top: how loosely the variants are matched. Only with results that can.
+function drawMatch() {
+  const r = R();
+  const box = $('#match');
+  const s = r.result.matched?.settings;
+  const can = !!s;
+  // Nothing to say for Easy or for old downloads alone; results from before get one line.
+  const old = !can && r.result.groups.some((g) => g.kind !== 'copies');
+  box.hidden = !can && !old;
+  if (!can) { box.innerHTML = old ? '<p class="hint">Scan this job once more to match looser or tighter here.</p>' : ''; return; }
+  if (!$('#m-loose')) {
+    box.innerHTML = `<div class="m-row" title="Tight shows only variants that are nearly certain. Loose shows more, with more wrong matches between them. No new scan is needed."><label for="m-loose">How loosely</label><input type="range" id="m-loose" min="1" max="5" step="1"><b id="m-say"></b></div>
+      <div class="opts" id="m-checks" role="group" aria-label="What may tie variants together"></div>`;
+    const range = $('#m-loose');
+    range.oninput = () => { range.style.setProperty('--at', (range.value - 1) / 4); $('#m-say').textContent = LOOSENESS[range.value - 1]; };
+    range.onchange = () => matchAgain(Number(range.value), R().result.matched.settings.checks);
+  }
+  const range = $('#m-loose');
+  range.value = s.looseness;
+  range.setAttribute('aria-valuetext', LOOSENESS[s.looseness - 1]);
+  range.oninput();
+  $('#m-checks').innerHTML = Object.entries(CHECKS).map(([k, [label, tip]]) => `<button data-check="${k}" class="${s.checks[k] ? 'on' : ''}" aria-pressed="${s.checks[k]}" title="${tip}">${label}</button>`).join('');
+}
+
+// ---------- Folders on and off ----------
+
+function setFolder(path, on) {
+  const r = R();
+  r.folders = Select.switchFolder(r.folders, path, on);
+  foldersChanged();
+}
+function allFoldersOn() {
+  R().folders = {};
+  foldersChanged();
+}
+function foldersChanged() {
+  const r = R();
+  r.view = r.only = null;
+  // What was picked in a folder that is off now is out of sight, so it is not picked any more.
+  const on = Select.folderTest(r.folders);
+  for (const id of r.picked) if (!on(r.files.get(id).dir)) r.picked.delete(id);
+  queueSave();
+  drawWall(true);
+  drawReview();
+}
+const foldersOff = (r) => Object.values(r.folders).filter((on) => !on).length;
+
+function drawDirs(now = visibleNow(R())) {
+  const r = R();
+  const on = Select.folderTest(r.folders);
+  const off = foldersOff(r);
+  $('[data-pane=dirs] span').textContent = off ? `${nf.format(off)} off` : 'all on';
+  const rows = [];
+  const walk = (nodes, depth) => {
+    for (const n of nodes) {
+      const open = openDirs.has(n.path);
+      rows.push({ n, depth, open });
+      if (open && n.kids.length) walk(n.kids, depth + 1);
+    }
+  };
+  walk(Select.folderTree(now.dirs, r.result.folders), 0);
+  const offs = Object.keys(r.folders).filter((p) => !r.folders[p]).map((p) => p.toLowerCase());
+  const partly = (n) => on(n.path) && offs.some((p) => p.startsWith(n.path.toLowerCase() + '\\'));
+  const shown = rows.slice(0, 400);
+  $('#p-dirs').innerHTML = `<p class="say">Off counts as not scanned. Subfolders follow.</p><ul class="dirs">${shown.map(({ n, depth, open }) => `<li style="--d:${Math.min(depth, 8)}">${n.kids.length ? `<button class="icon plain" data-unfold="${esc(n.path)}" aria-expanded="${open}" aria-label="${open ? 'Close' : 'Open'} ${esc(n.name)}">${icon(open ? 'down' : 'right')}</button>` : '<i></i>'}<button class="sw" role="switch" data-dir="${esc(n.path)}" aria-checked="${on(n.path)}" title="${esc(n.path)}"><i></i><span>${esc(n.name)}</span><em>${partly(n) ? 'partly, ' : ''}${nf.format(n.files)}</em></button></li>`).join('')}</ul>
+    ${rows.length > shown.length ? `<p class="hint">and ${nf.format(rows.length - shown.length)} more: close a folder to see them</p>` : ''}${off ? '<button class="wide-btn" data-alldirs>Turn all on</button>' : ''}`;
+}
 
 function drawPanel(now) {
   const r = R();
   const F = r.F;
   const c = now.counts;
+  drawMatch();
+  drawDirs(now);
   const kinds = ['copies', 'versions', 'sameName', 'similarName', 'old'];
   $('#f-kinds').innerHTML = kinds.map((k) => chip('kinds', k, k === 'old' ? 'Old downloads' : GROUP[k].chip, c.kinds[k] || 0, F.kinds.includes(k))).join('');
   $('#f-why').innerHTML = REASONS.filter((k) => c.why[k] || F.why.includes(k)).map((k) => chip('why', k, REASON[k].chip, c.why[k] || 0, F.why.includes(k))).join('') || '<span class="hint">nothing old here</span>';
   const types = Object.keys(KIND_LABEL).filter((k) => c.types[k] || F.types.includes(k));
   $('#f-types').innerHTML = types.map((k) => chip('types', k, KIND_LABEL[k], c.types[k] || 0, F.types.includes(k))).join('');
   $('#f-state').innerHTML = Object.keys(STATE_LABEL).map((k) => chip('state', k, STATE_LABEL[k], c.state[k] || 0, F.state === k)).join('');
+  $('#f-many').innerHTML = Object.keys(MANY_LABEL).map((k) => chip('many', k, MANY_LABEL[k], c.many[k] || 0, F.many === k)).join('');
+  $('#l-fresh').hidden = !now.fresh && !F.fresh;
+  $('#l-fresh em').textContent = nf.format(now.fresh);
+  $('#l-known').hidden = !now.known && !F.known;
+  $('#l-known em').textContent = nf.format(now.known);
   const top = Math.max(1, ...c.size);
   $('#bars').innerHTML = c.size.map((v, i) => `<i class="${F.lo !== null && (i < F.lo || i > F.hi) ? 'off' : ''}" style="--h:${v ? Math.max(0.14, Math.sqrt(v / top)) : 0}" title="${SIZE_AT(i)} to ${SIZE_AT(i + 1)}: ${many(v, 'file')}"></i>`).join('');
   $('#size-say').textContent = F.lo === null ? 'any, drag to choose' : `${SIZE_AT(F.lo)} to ${SIZE_AT(F.hi + 1)}`;
@@ -285,10 +379,10 @@ function drawPanel(now) {
   $('#f-to').value = F.to;
   $$('#f-used button').forEach((b) => b.classList.toggle('on', Number(b.dataset.used) === F.used));
   $('#f-picked').checked = F.picked;
-  $('#f-singles').checked = F.singles;
+  for (const k of ['every', 'known', 'fresh']) $('#f-' + k).checked = F[k];
   const on = activeFilters(F);
   $('[data-pane=show] span').textContent = on.length ? on.map((x) => x[0]).join(', ') : 'everything';
-  const more = ['exts', 'dirs', 'origins'].filter((k) => F[k].length).length + [F.from, F.to, F.used, F.picked, F.singles].filter(Boolean).length;
+  const more = ['exts', 'dirs', 'origins'].filter((k) => F[k].length).length + [F.from, F.to, F.used, F.picked, F.every, F.known].filter(Boolean).length;
   $('[data-pane=more] span').textContent = more ? `${more} on` : 'extension, folder, date, from';
   drawSelect();
 }
@@ -298,7 +392,7 @@ function drawSelect() {
   const t = targets();
   const input = $('#s-where');
   if (input !== document.activeElement) input.value = where;
-  input.placeholder = `all ${nf.format(t.length)} files, or folder / name`;
+  input.placeholder = `${t.length < shownIds(r).size ? 'the' : 'all'} ${many(t.length, 'file')}${t.length < shownIds(r).size ? ' that fit' : ''}, or folder / name`;
   $('.where > span').textContent = where ? nf.format(t.length) : 'In';
   $('.where').classList.toggle('set', !!where);
   $$('#rules button').forEach((b) => {
@@ -309,7 +403,7 @@ function drawSelect() {
   const u = $('[data-v=unlock]');
   u.disabled = !locked;
   u.textContent = locked ? `Unlock ${nf.format(locked)}` : 'Unlock';
-  const marked = [...shownIds(r)].filter((id) => r.marks.get(id)).length;
+  const marked = [...fittingIds(r)].filter((id) => r.marks.get(id)).length;
   $('[data-pane=select] span').textContent = (marked ? `${nf.format(marked)} selected` : 'nothing selected') + (locked ? `, ${nf.format(locked)} locked` : '');
 }
 
@@ -318,9 +412,10 @@ function drawSelect() {
 function drawFoot(now) {
   const r = R();
   const ids = shownIds(r);
+  const fit = fittingIds(r);
   const groups = shownGroups(r);
   const remove = [], keep = [];
-  for (const id of ids) {
+  for (const id of fit) {
     const m = r.marks.get(id);
     if (m === 'remove') { if (!r.files.get(id).away) remove.push(id); } else if (m === 'keep') keep.push(id);
   }
@@ -330,19 +425,21 @@ function drawFoot(now) {
   const head = r.only ? many(ids.size, 'file') : !groups.length ? many(ids.size, 'file')
     : groups.length === total ? many(total, 'group') : `${nf.format(groups.length)} of ${many(total, 'group')}`;
   const sub = r.only ? 'viewed separately' : !groups.length ? size([...ids].reduce((a, id) => a + r.files.get(id).size, 0)) : many(ids.size, 'file');
-  const listed = Select.listed(r.result, r.ignored);
-  const outside = Select.outside(r.marks, ids, (id) => listed.has(id) && !r.files.get(id).away);
+  const outside = markedOutside(r, fit);
+  const off = foldersOff(r);
+  const next = r.lastRun ? nextPortion(r, now) : null;
   const wiped = wipedGroups(r, r.result.groups.filter((g) => !r.ignored.has(g.key)).map((g) => ({ g }))).length;
   const copies = groups.filter(({ g }) => g.kind === 'copies');
-  const spare = copies.reduce((a, x) => a + x.ids.length - 1, 0);
+  const spare = copies.reduce((a, x) => a + Math.min(x.ids.length - 1, x.ids.filter((id) => fit.has(id)).length), 0);
   const undoable = r.lastRun ? S.overview.removals.filter((x) => r.lastRun.ids.includes(x.id) && !x.restoredAt) : [];
 
-  $('#foot').innerHTML = `<div class="count"><h2>${head}</h2><span>${sub}</span><div class="count-b">${on.length ? '<button data-do="all">Show all</button>' : ''}<button data-do="groups" aria-haspopup="true">Groups ${icon('down')}</button></div></div>
-    <div class="chips">${on.length ? on.map(([w], i) => `<button data-clear="${i}" title="Clear this filter: ${esc(w)}"><span>${esc(w)}</span>${icon('cross')}</button>`).join('') : '<span>No filters</span>'}</div>
+  $('#foot').innerHTML = `<div class="count"><h2>${head}</h2><span>${sub}</span><div class="count-b"><button data-do="groups" aria-haspopup="true">Groups ${icon('down')}</button></div></div>
+    <div class="chips">${on.length ? on.map(([w], i) => `<button data-clear="${i}" title="Clear this filter: ${esc(w)}"><span>${esc(w)}</span>${icon('cross')}</button>`).join('') : off ? '' : '<span>No filters</span>'}${off ? `<button data-do="dirson" title="Turn all folders on again"><span>${many(off, 'folder')} off</span>${icon('cross')}</button>` : ''}${on.length ? '<button data-do="all"><span>Show all</span></button>' : ''}</div>
     <div class="deed"><div class="d-remove ${remove.length ? '' : 'zero'}"><b>${nf.format(remove.length)}</b><span>to remove</span><em>${remove.length ? size(bytes) : ''}</em></div>
       <div class="d-keep"><b>${nf.format(keep.length)}</b><span>kept in place</span></div></div>
     <div class="note">${outside ? `<div>${many(outside, 'marked file')} outside the filters, left alone</div>` : ''}${wiped ? `<button class="link" data-do="wiped">${many(wiped, 'group')} with no file kept. Show</button>` : ''}</div>
     <button id="run" class="${remove.length ? 'go' : ''}" ${remove.length ? '' : 'disabled'}>${remove.length ? `Look over ${remove.length === 1 ? 'the file that goes' : `the ${nf.format(remove.length)} files that go`}` : 'Nothing to remove yet'}</button>
+    ${next ? `<button class="wide-btn" data-do="next">Next: ${esc(next.label)}, ${nf.format(next.n)}</button>` : ''}
     <div class="after">${undoable.length ? `<button data-do="undorun">${icon('undo')}Undo run</button><span>${many(undoable.length, 'step')} in History</span>`
     : spare ? `<span>${many(spare, 'identical copy', 'identical copies')}</span><button data-do="same" title="Select them by Best and look them over before they go">Look over</button>` : ''}</div>`;
 
@@ -353,20 +450,32 @@ function drawFoot(now) {
     if (b.id === 'run') { $('#toast').hidden = true; return goTo('goes'); }
     const what = b.dataset.do;
     if (what === 'all') clearFilters();
+    else if (what === 'dirson') allFoldersOn();
+    else if (what === 'next') setFilter((F) => { Object.assign(F, Select.newFilter()); F.kinds = [next.kind]; });
     else if (what === 'wiped') setFilter((F) => { Object.assign(F, Select.newFilter()); F.state = 'nokeep'; });
     else if (what === 'undorun') undoEntries(undoable.map((x) => x.id));
     else if (what === 'same') identicalCopies(copies);
     else if (what === 'groups') menu(b, ['The groups shown',
       ['Ignore these groups', () => ignoreGroups(shownGroups()), { disabled: !shownGroups().length }],
-      ['Unselect all', () => { const res = R().marks.hand([...shownIds()], 'off'); changed(res.changed ? 'Unselected' : 'Nothing was selected'); }]]);
+      ['Unselect all', () => { const res = R().marks.hand([...fittingIds()], 'off'); changed(res.changed ? 'Unselected' : 'Nothing was selected'); }]]);
   };
+}
+
+// After a run: the kind that comes next, the surest first, that still has something to go through.
+const PORTIONS = ['copies', 'versions', 'sameName', 'similarName', 'old'];
+function nextPortion(r, now) {
+  const at = Math.max(-1, ...(r.F.kinds.length ? r.F.kinds : r.lastRun.kinds).map((k) => PORTIONS.indexOf(k)));
+  const counts = r.F.kinds.length ? visibleNow(r, Select.newFilter()).counts.kinds : now.counts.kinds;
+  const kind = PORTIONS.slice(at + 1).find((k) => counts[k]);
+  return kind ? { kind, n: counts[kind], label: kind === 'old' ? 'Old downloads' : GROUP[kind].chip } : null;
 }
 
 // Marks the copies by Best and opens the page before Run with only those.
 function identicalCopies(copies) {
   const r = R();
   const res = runRule(r, 'best', copies);
-  r.goesOnly = { groups: copies };
+  const fit = fittingIds(r);
+  r.goesOnly = { groups: copies.map(({ g, ids }) => ({ g, ids: ids.filter((id) => fit.has(id)) })) };
   changed(res.changed ? 'Best kept in the copies' : '');
   goTo('goes');
 }
