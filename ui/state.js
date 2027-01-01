@@ -145,33 +145,37 @@ function takeGroups(r, groups) {
 }
 
 // The slider and its checks: the app matches the files it saved again, without a scan. One at a
-// time; moved on meanwhile, only the last position is asked for.
-let matching = null; // {id, next} while one is asked for
+// time per job; moved on meanwhile, only the last position is asked for.
+const matching = new Map(); // job id -> the next position wanted, or null
 async function matchAgain(looseness, checks) {
   const r = R();
+  const at = r.result.finishedAt;
   const settings = r.result.matched.settings;
-  const before = { looseness: settings.looseness, checks: settings.checks };
+  let done = { looseness: settings.looseness, checks: settings.checks };
   Object.assign(settings, { looseness, checks });
   drawMatch();
-  if (matching) { if (matching.id === r.id) matching.next = [looseness, checks]; return; }
-  const me = (matching = { id: r.id, next: null });
-  const at = r.result.finishedAt;
+  if (matching.has(r.id)) { matching.set(r.id, { looseness, checks }); return; }
+  let want = { looseness, checks };
+  const same = () => r.result?.finishedAt === at;
   try {
-    const groups = await invoke('job_match', { id: r.id, looseness, checks });
-    // The next scan goes by it too, so the window's own copy of the job has to know.
-    const j = jobById(r.id);
-    if (j) Object.assign(j.settings, { looseness, checks });
-    if (!me.next && r.result?.finishedAt === at) {
+    while (want && same()) {
+      matching.set(r.id, null);
+      const groups = await invoke('job_match', { id: r.id, ...want });
+      done = want;
+      // The next scan goes by it too, so the window's own copy of the job has to know.
+      const j = jobById(r.id);
+      if (j) Object.assign(j.settings, want);
+      want = matching.get(r.id);
+      if (!same()) break;
       const d = groups.length - r.result.groups.length;
       takeGroups(r, groups);
-      if (r.id === S.jobId) toast(d ? `${many(Math.abs(d), 'group')} ${d > 0 ? 'more' : 'fewer'}.` : 'The same number of groups.');
+      if (!want && r.id === S.jobId) toast(d ? `${many(Math.abs(d), 'group')} ${d > 0 ? 'more' : 'fewer'}.` : 'The same number of groups.');
     }
   } catch (e) {
-    if (!me.next && r.result?.finishedAt === at) { Object.assign(settings, before); if (r.id === S.jobId) drawMatch(); }
+    if (same()) { Object.assign(r.result.matched.settings, done); if (r.id === S.jobId) drawMatch(); }
     fail(e);
   }
-  matching = null;
-  if (me.next && r.id === S.jobId && r.result?.finishedAt === at) matchAgain(...me.next);
+  matching.delete(r.id);
 }
 
 // Says what files are to each other, for every job from now on.
@@ -291,8 +295,8 @@ function shownIds(r = R()) {
 const shownGroups = (r = R()) => (r.only ? [r.only] : viewOf(r).groups);
 const shownOld = (r = R()) => (r.only ? [] : viewOf(r).old);
 
-// The shown files that fit the filters: what Keep, Remove and the like reach. The rest of a group
-// is shown with them, to compare with.
+// The shown files that fit the filters: what Keep, Remove and the like reach, and what a run may
+// take. The rest of a group is shown with them, to compare with.
 const fittingIds = (r = R()) => (r.only ? new Set(r.only.ids) : viewOf(r).fit);
 // Files marked remove that a run leaves alone because the filters hide them.
 function markedOutside(r, shown) {
@@ -313,8 +317,9 @@ const ruleEnv = (r) => ({ file: (id) => r.files.get(id), chain: Select.chainOf(p
 // Runs one keep rule over groups ({g, ids}); copies first, so variants never take what they keep.
 function runRule(r, rule, groups) {
   const env = ruleEnv(r);
+  const fit = fittingIds(r);
   const list = [...groups].sort((a, b) => (a.g.kind !== 'copies') - (b.g.kind !== 'copies'));
-  return r.marks.rule(list.map(({ g, ids }) => ({ ids, away: g.files.some((id) => r.files.get(id)?.away), pick: (c) => Select.pick(rule, g, c, env) })));
+  return r.marks.rule(list.map(({ g, ids }) => ({ ids, reach: (id) => fit.has(id), away: g.files.some((id) => r.files.get(id)?.away), pick: (c) => Select.pick(rule, g, c, env) })));
 }
 
 // ---------- Jobs ----------

@@ -205,7 +205,9 @@ const extraOf = (r, ids) => {
 // The sheets of the groups, in order: folder pairs and single groups.
 function sheets(r) {
   const groups = shownGroups(r);
-  const pairs = r.only ? [] : Select.folderPairs(groups, (id) => r.files.get(id));
+  const fit = fittingIds(r);
+  // One choice for two folders only where it reaches every file.
+  const pairs = r.only ? [] : Select.folderPairs(groups.filter((x) => x.ids.every((id) => fit.has(id))), (id) => r.files.get(id));
   const paired = new Set(pairs.flatMap((p) => p.groups));
   const list = [
     ...pairs.map((pair) => ({ pair, space: pair.groups.reduce((a, x) => a + extraOf(r, x.ids), 0), name: pair.dirs[0], files: pair.groups.length * 2, order: 0 })),
@@ -546,7 +548,7 @@ function groupAct(item, what, from) {
     changed(res.left ? 'Nothing changed: the folder order does not decide here' : res.changed ? `${Select.QUICK.find((q) => q[0] === name)[1]} kept` : 'Nothing changed: choices made by hand stay');
     if (!res.changed && added.length) wallList.draw();
   };
-  const all = (v, words) => chooseByHand(ids.map((id) => [id, v]), words);
+  const all = (v, words) => chooseByHand(ids.filter((id) => fittingIds(r).has(id)).map((id) => [id, v]), words);
   if (what === 'compare') openCompare(g.key);
   else if (what === 'best') rule('best');
   else if (what === 'mine') rule('mine');
@@ -731,7 +733,7 @@ function reviewKey(e) {
   const done = () => e.preventDefault();
   if (e.ctrlKey || e.metaKey) {
     if (k === 'z') { done(); undoStep(); }
-    else if (k === 'a') { done(); for (const id of shownIds(r)) r.picked.add(id); wallList.draw(); drawPick(); }
+    else if (k === 'a') { done(); for (const id of fittingIds(r)) r.picked.add(id); wallList.draw(); drawPick(); }
     return;
   }
   if (e.altKey) return;
@@ -751,7 +753,7 @@ function reviewKey(e) {
   else if (/^[1-9]$/.test(k) && item) {
     const target = item.ids[Number(k) - 1];
     if (target === undefined) return;
-    chooseByHand(item.ids.map((id) => [id, id === target ? 'keep' : 'remove']), `Kept ${r.files.get(target).name}`);
+    chooseByHand(item.ids.filter((id) => id === target || fittingIds(r).has(id)).map((id) => [id, id === target ? 'keep' : 'remove']), `Kept ${r.files.get(target).name}`);
   } else if (k === 'a' && item) groupAct(item, 'mine');
   else if (k === 'u' && item) groupAct(item, 'keepall');
   else if (k === 'i' && item) groupAct(item, 'ignore');

@@ -115,7 +115,8 @@ clicks and works in bulk.
 - **Filters:** type, extension, folder and origin (lists with counts), size range, date range, search,
   files per group, and only what is new. Each choice shows how many groups it would leave.
 - **Filters go by whole groups.** A group shows when one of its files fits, with its other files greyed to
-  compare with; Keep, Remove and the like reach only the files that fit, keep rules see the whole group.
+  compare with. Selecting and a run reach only the files that fit; a keep rule weighs the whole group, so
+  it may keep a greyed file, but never removes one.
   On request, type and size have to fit every file. (This replaces showing only the files that fit.)
 - **Folders on and off** on the results: a folder that is off counts as not scanned, without a new scan.
   Subfolders follow and can go their own way. Marks in it are kept but do nothing; the job remembers it.

@@ -97,7 +97,8 @@ const Select = (() => {
         }, also);
       },
 
-      // A keep rule over groups, each {ids, pick(candidates) -> id or null, away}. A rule never
+      // A keep rule over groups, each {ids, pick(candidates) -> id or null, away, reach}. It looks
+      // at all of `ids`, but removes only what `reach(id)` says it may (all, when left out). It never
       // changes a file marked by hand or locked, removes nothing from a group with an `away` file,
       // and never removes the last copy of identical files. `left` counts the groups the rule
       // could not decide.
@@ -122,7 +123,7 @@ const Select = (() => {
               stays.add(keeper);
             }
             for (const id of usable) {
-              if (g.away || id === keeper || !free(id) || flags.fixed(id) || stuck(id) || stays.has(id) || lastCopy(id)) continue;
+              if (g.away || id === keeper || (g.reach && !g.reach(id)) || !free(id) || flags.fixed(id) || stuck(id) || stays.has(id) || lastCopy(id)) continue;
               set(id, 'remove', false, false);
               goes.add(id);
             }
@@ -367,7 +368,10 @@ const Select = (() => {
     const top = { path: '', kids: new Map(), files: 0 };
     const starts = roots.map(normDir);
     for (const [dir, n] of dirs) {
-      const parts = dir.replace(/\\+$/, '').split('\\');
+      // A network folder starts with two strokes: those belong to its first part.
+      const lead = dir.match(/^\\*/)[0];
+      const parts = dir.slice(lead.length).replace(/\\+$/, '').split('\\');
+      parts[0] = lead + parts[0];
       let at = top;
       let path = '';
       for (const part of parts) {

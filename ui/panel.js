@@ -403,7 +403,7 @@ function drawSelect() {
   const u = $('[data-v=unlock]');
   u.disabled = !locked;
   u.textContent = locked ? `Unlock ${nf.format(locked)}` : 'Unlock';
-  const marked = [...shownIds(r)].filter((id) => r.marks.get(id)).length;
+  const marked = [...fittingIds(r)].filter((id) => r.marks.get(id)).length;
   $('[data-pane=select] span').textContent = (marked ? `${nf.format(marked)} selected` : 'nothing selected') + (locked ? `, ${nf.format(locked)} locked` : '');
 }
 
@@ -412,9 +412,10 @@ function drawSelect() {
 function drawFoot(now) {
   const r = R();
   const ids = shownIds(r);
+  const fit = fittingIds(r);
   const groups = shownGroups(r);
   const remove = [], keep = [];
-  for (const id of ids) {
+  for (const id of fit) {
     const m = r.marks.get(id);
     if (m === 'remove') { if (!r.files.get(id).away) remove.push(id); } else if (m === 'keep') keep.push(id);
   }
@@ -424,16 +425,16 @@ function drawFoot(now) {
   const head = r.only ? many(ids.size, 'file') : !groups.length ? many(ids.size, 'file')
     : groups.length === total ? many(total, 'group') : `${nf.format(groups.length)} of ${many(total, 'group')}`;
   const sub = r.only ? 'viewed separately' : !groups.length ? size([...ids].reduce((a, id) => a + r.files.get(id).size, 0)) : many(ids.size, 'file');
-  const outside = markedOutside(r, ids);
+  const outside = markedOutside(r, fit);
   const off = foldersOff(r);
   const next = r.lastRun ? nextPortion(r, now) : null;
   const wiped = wipedGroups(r, r.result.groups.filter((g) => !r.ignored.has(g.key)).map((g) => ({ g }))).length;
   const copies = groups.filter(({ g }) => g.kind === 'copies');
-  const spare = copies.reduce((a, x) => a + x.ids.length - 1, 0);
+  const spare = copies.reduce((a, x) => a + Math.min(x.ids.length - 1, x.ids.filter((id) => fit.has(id)).length), 0);
   const undoable = r.lastRun ? S.overview.removals.filter((x) => r.lastRun.ids.includes(x.id) && !x.restoredAt) : [];
 
-  $('#foot').innerHTML = `<div class="count"><h2>${head}</h2><span>${sub}</span><div class="count-b">${on.length ? '<button data-do="all">Show all</button>' : ''}<button data-do="groups" aria-haspopup="true">Groups ${icon('down')}</button></div></div>
-    <div class="chips">${on.length ? on.map(([w], i) => `<button data-clear="${i}" title="Clear this filter: ${esc(w)}"><span>${esc(w)}</span>${icon('cross')}</button>`).join('') : off ? '' : '<span>No filters</span>'}${off ? `<button data-do="dirson" title="Turn all folders on again"><span>${many(off, 'folder')} off</span>${icon('cross')}</button>` : ''}</div>
+  $('#foot').innerHTML = `<div class="count"><h2>${head}</h2><span>${sub}</span><div class="count-b"><button data-do="groups" aria-haspopup="true">Groups ${icon('down')}</button></div></div>
+    <div class="chips">${on.length ? on.map(([w], i) => `<button data-clear="${i}" title="Clear this filter: ${esc(w)}"><span>${esc(w)}</span>${icon('cross')}</button>`).join('') : off ? '' : '<span>No filters</span>'}${off ? `<button data-do="dirson" title="Turn all folders on again"><span>${many(off, 'folder')} off</span>${icon('cross')}</button>` : ''}${on.length ? '<button data-do="all"><span>Show all</span></button>' : ''}</div>
     <div class="deed"><div class="d-remove ${remove.length ? '' : 'zero'}"><b>${nf.format(remove.length)}</b><span>to remove</span><em>${remove.length ? size(bytes) : ''}</em></div>
       <div class="d-keep"><b>${nf.format(keep.length)}</b><span>kept in place</span></div></div>
     <div class="note">${outside ? `<div>${many(outside, 'marked file')} outside the filters, left alone</div>` : ''}${wiped ? `<button class="link" data-do="wiped">${many(wiped, 'group')} with no file kept. Show</button>` : ''}</div>
@@ -456,14 +457,14 @@ function drawFoot(now) {
     else if (what === 'same') identicalCopies(copies);
     else if (what === 'groups') menu(b, ['The groups shown',
       ['Ignore these groups', () => ignoreGroups(shownGroups()), { disabled: !shownGroups().length }],
-      ['Unselect all', () => { const res = R().marks.hand([...shownIds()], 'off'); changed(res.changed ? 'Unselected' : 'Nothing was selected'); }]]);
+      ['Unselect all', () => { const res = R().marks.hand([...fittingIds()], 'off'); changed(res.changed ? 'Unselected' : 'Nothing was selected'); }]]);
   };
 }
 
 // After a run: the kind that comes next, the surest first, that still has something to go through.
 const PORTIONS = ['copies', 'versions', 'sameName', 'similarName', 'old'];
 function nextPortion(r, now) {
-  const at = r.F.kinds.length ? Math.max(...r.F.kinds.map((k) => PORTIONS.indexOf(k))) : -1;
+  const at = Math.max(-1, ...(r.F.kinds.length ? r.F.kinds : r.lastRun.kinds).map((k) => PORTIONS.indexOf(k)));
   const counts = r.F.kinds.length ? visibleNow(r, Select.newFilter()).counts.kinds : now.counts.kinds;
   const kind = PORTIONS.slice(at + 1).find((k) => counts[k]);
   return kind ? { kind, n: counts[kind], label: kind === 'old' ? 'Old downloads' : GROUP[kind].chip } : null;
@@ -473,7 +474,8 @@ function nextPortion(r, now) {
 function identicalCopies(copies) {
   const r = R();
   const res = runRule(r, 'best', copies);
-  r.goesOnly = { groups: copies };
+  const fit = fittingIds(r);
+  r.goesOnly = { groups: copies.map(({ g, ids }) => ({ g, ids: ids.filter((id) => fit.has(id)) })) };
   changed(res.changed ? 'Best kept in the copies' : '');
   goTo('goes');
 }

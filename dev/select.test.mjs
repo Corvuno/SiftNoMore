@@ -196,6 +196,23 @@ test('a folder that is off counts as not scanned, subfolders follow or go their 
   assert.deepEqual(Select.switchFolder(s, 'C:\\a', true), {});
 });
 
+test('a rule weighs the whole group but removes only what it may reach', () => {
+  const m = marksFor();
+  const reach = (id) => id === 2;
+  m.rule([{ ids: [1, 2, 3], pick: first, reach }]);
+  assert.deepEqual([m.get(1), m.get(2), m.get(3)], ['keep', 'remove', '']);
+  const n = marksFor();
+  n.rule([{ ids: [2, 1], pick: first, reach }]);
+  assert.deepEqual([n.get(2), n.get(1)], ['keep', '']);
+});
+
+test('a network folder can be switched off', () => {
+  const dir = '\\\\nas\\share\\Down';
+  const [t] = Select.folderTree(new Map([[dir, 1]]), [dir]);
+  assert.equal(t.path, dir);
+  assert.ok(!Select.folderTest(Select.switchFolder({}, t.path, false))(dir));
+});
+
 test('the folder tree counts up and joins empty steps', () => {
   const dirs = new Map([['C:\\Users\\S\\Down', 2], ['C:\\Users\\S\\Down\\old', 3], ['D:\\x', 1]]);
   const t = Select.folderTree(dirs, []);
