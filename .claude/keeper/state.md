@@ -17,6 +17,8 @@ The overview every conversation starts from. One screen; what is no longer true 
 - Easy and Advanced compare with one tight-to-loose slider (#4). Before it, a new job hid nearly
   everything: 1 MB minimum, versions for installers only, and the rest behind a filter.
 
+- The window on DupeNoMore's layout: one Review page, What goes, Compare, light and dark (#7), 2027-01-01.
+
 ## Weak
 
 - Nothing since the first try on Windows (2026-11-25) has been proven in use. That try showed
@@ -30,19 +32,15 @@ The overview every conversation starts from. One screen; what is no longer true 
 
 ## Open questions
 
-- The layout on DupeNoMore's base is drawn, not built. Until it is agreed, `settled.md` under
-  "Layout" says what the app has now. Open in it: whether several jobs need tabs, or a list to
-  pick a scan from is enough, and whether the one list of everything that goes is missed.
+- Is picking a job from a list enough, or are the job tabs missed? Are the sketch's colours the right ones?
 - Do the layout and the slider defaults hold up in use? They are starting points.
 
 ## Noticed, not yet raised or settled
 
-- Act doesn't look whether the file that stays is still on disk. If it was deleted by hand after the job
+- A run doesn't look whether the file that stays is still on disk. If it was deleted by hand after the job
   was opened, removing the others takes the last copy (to the Recycle Bin, by default).
-- With "As I selected", a group can lose every copy: SpaceWastNoMore warns in the confirmation but does not
+- A group can lose every copy: SpaceWastNoMore warns on What goes but does not
   block it (the user decides every removal).
-- Old downloads on the Act step start at "Leave alone", so old files selected on Results do
-  nothing until that level is switched to "As I selected".
 
 - "Unused" leans on Windows' last-opened date, which Windows doesn't always keep up to date;
   if files show as unused that were opened lately, that is why.
