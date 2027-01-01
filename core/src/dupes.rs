@@ -2,6 +2,7 @@
 //! thing in different shapes: the same name with other content, other versions, formats, builds
 //! or wording, and names that are nearly the same.
 
+use crate::marks::Marks;
 use crate::model::{FileEntry, Group, GroupKind, Why};
 use crate::names::{self, CopyMark, Family, Identity, NameParts};
 use crate::presets::Checks;
@@ -667,16 +668,42 @@ pub fn find(
     }
 
     if settings.variants && !h.cancel.load(Ordering::Relaxed) {
-        groups.extend(variants(files, &parts, settings, &content_of, origin));
+        groups.extend(variants(
+            files,
+            &parts,
+            settings,
+            &content_of,
+            origin,
+            &Marks::default(),
+        ));
     }
 
     sort(&mut groups);
     (groups, hashed)
 }
 
+/// The fingerprint of a file's whole content, from the cache when the file is as it was.
+pub fn fingerprint(f: &FileEntry, cache: &HashCache, h: &Hashing) -> Option<String> {
+    if let Some(c) = cache.get(&f.path) {
+        if c.size == f.size && c.modified == f.modified {
+            return Some(c.md5.clone());
+        }
+    }
+    let md5 = md5_of(&f.path, None, h.cancel, &AtomicU64::new(0))?;
+    if let Some(fresh) = h.fresh {
+        let entry = Cached {
+            size: f.size,
+            modified: f.modified,
+            md5: md5.clone(),
+        };
+        fresh.lock().unwrap().push((f.path.clone(), entry));
+    }
+    Some(md5)
+}
+
 /// The variants among files of which the contents (`md5`) and origins are known already, as in a
 /// scan's result. Unlike in `find`, a file's id need not be its place in the list.
-pub fn variants_of(files: &[FileEntry], settings: &DupeSettings) -> Vec<Group> {
+pub fn variants_of(files: &[FileEntry], settings: &DupeSettings, marks: &Marks) -> Vec<Group> {
     let mut contents: HashMap<(u64, &str), usize> = HashMap::new();
     let mut content_of: HashMap<u32, usize> = HashMap::new();
     let mut placed: Vec<FileEntry> = Vec::with_capacity(files.len());
@@ -691,9 +718,8 @@ pub fn variants_of(files: &[FileEntry], settings: &DupeSettings) -> Vec<Group> {
         });
     }
     let parts: Vec<NameParts> = placed.par_iter().map(|f| names::parse(&f.name)).collect();
-    let mut groups = variants(&placed, &parts, settings, &content_of, &|f| {
-        f.origin_detail.clone()
-    });
+    let origin = |f: &FileEntry| f.origin_detail.clone();
+    let mut groups = variants(&placed, &parts, settings, &content_of, &origin, marks);
     let id = |i: &mut u32| *i = files[*i as usize].id;
     for g in &mut groups {
         g.files.iter_mut().for_each(id);
@@ -729,6 +755,7 @@ fn variants(
     settings: &DupeSettings,
     content_of: &HashMap<u32, usize>,
     origin: &dyn Fn(&FileEntry) -> Option<String>,
+    marks: &Marks,
 ) -> Vec<Group> {
     let ids: Vec<Identity> = files.par_iter().map(|f| names::identity(&f.name)).collect();
     let mark = |i: u32| parts[i as usize].mark;
@@ -869,7 +896,8 @@ fn variants(
         }
     }
     let mut out = Vec::new();
-    for group in members.into_values() {
+    let clusters_apart = members.into_values().flat_map(|g| marks.divide(files, g));
+    for group in clusters_apart {
         let how = group
             .iter()
             .fold(0, |all, &i| all | clusters.how[i as usize]);
@@ -889,7 +917,8 @@ fn variants(
         {
             continue;
         }
-        let found = describe(files, parts, &ids, group, how, &mut places);
+        let mut found = describe(files, parts, &ids, group, how, &mut places);
+        found.known = marks.all_known(files, &found.files);
         if found.strong || !settings.strong_only {
             out.push(found);
         }
@@ -1038,6 +1067,7 @@ mod tests {
                 kept: false,
                 away: false,
                 md5: None,
+                is_new: false,
             });
         }
         Fixture { _dir: d, files }
@@ -1232,6 +1262,7 @@ mod tests {
                     kept: false,
                     away: false,
                     md5: None,
+                    is_new: false,
                 }
             })
             .collect()
@@ -1486,6 +1517,7 @@ mod tests {
                         kept: false,
                         away: false,
                         md5: None,
+                        is_new: false,
                     }
                 })
                 .collect()

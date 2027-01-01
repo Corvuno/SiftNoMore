@@ -5,7 +5,7 @@
 - Rust with Tauri 2: a Rust core does the work, a web page is the window. SQLite (bundled into
   the app) holds what SpaceWastNoMore remembers.
 - `core/`: all scanning and matching (`names` reads file names, `scan` walks folders, `dupes`
-  finds duplicates, `old` decides what is old, `plan` works out the Act step: who goes, who stays,
+  finds duplicates, `old` decides what is old, `marks` holds what the user said files are to each other, `plan` works out the Act step: who goes, who stays,
   where moved files land, which kept files are renamed). No window and no Windows-only code, so it is
   tested on any machine. Anything that decides what the user sees belongs here, with a test.
 - `app/`: the Tauri shell. `main.rs` holds the commands the window calls, `db.rs` what is

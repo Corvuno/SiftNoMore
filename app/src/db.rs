@@ -6,6 +6,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sift_core::dupes::{Cached, HashCache};
+use sift_core::marks::Mark;
 use sift_core::presets::{JobSettings, PresetValues};
 use std::collections::HashMap;
 use std::path::Path;
@@ -153,6 +154,18 @@ pub struct Kept {
     pub at: i64,
 }
 
+/// What the user said a set of files is to each other, as the window lists it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedMark {
+    pub id: i64,
+    pub at: i64,
+    /// The names the files had then.
+    pub label: String,
+    #[serde(flatten)]
+    pub mark: Mark,
+}
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY COLLATE NOCASE, enabled INTEGER NOT NULL DEFAULT 1, added_at INTEGER NOT NULL);
@@ -165,6 +178,8 @@ CREATE TABLE IF NOT EXISTS last_result (id INTEGER PRIMARY KEY CHECK (id = 1), j
 CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY, position INTEGER NOT NULL, name TEXT NOT NULL, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS job_results (job_id INTEGER PRIMARY KEY, result TEXT, state TEXT NOT NULL DEFAULT '{}', old_count INTEGER NOT NULL DEFAULT 0, group_count INTEGER NOT NULL DEFAULT 0, finished_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS presets (id INTEGER PRIMARY KEY, name TEXT NOT NULL, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS marks (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, label TEXT NOT NULL, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS seen (job_id INTEGER PRIMARY KEY, files BLOB NOT NULL);
 ";
 
 /// Settings saved before Easy and Advanced existed (no "compare"): Easy for Obvious duplicates,
@@ -391,6 +406,8 @@ impl Db {
         self.conn.execute("DELETE FROM jobs WHERE id = ?1", [id])?;
         self.conn
             .execute("DELETE FROM job_results WHERE job_id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM seen WHERE job_id = ?1", [id])?;
         Ok(())
     }
 
@@ -654,6 +671,81 @@ impl Db {
             tx.execute("DELETE FROM keep WHERE path = ?1", [p])?;
         }
         tx.commit()
+    }
+
+    /// Oldest first: a later mark wins over an earlier one.
+    pub fn marks(&self) -> rusqlite::Result<Vec<SavedMark>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id, at, label, json FROM marks ORDER BY id")?;
+        let rows = st.query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, at, label, json) = row?;
+            if let Ok(mark) = serde_json::from_str(&json) {
+                out.push(SavedMark {
+                    id,
+                    at,
+                    label,
+                    mark,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn add_mark(&self, label: &str, mark: &Mark) -> rusqlite::Result<i64> {
+        let json = serde_json::to_string(mark).unwrap_or_default();
+        self.conn.execute(
+            "INSERT INTO marks (at, label, json) VALUES (?1, ?2, ?3)",
+            params![now(), label, json],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn remove_mark(&self, id: i64) -> rusqlite::Result<()> {
+        self.conn.execute("DELETE FROM marks WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// What the job's last scan saw (see `ScanResult::seen`); None when it never scanned.
+    pub fn seen(&self, job_id: i64) -> rusqlite::Result<Option<Vec<u64>>> {
+        let blob: Option<Vec<u8>> = self
+            .conn
+            .query_row("SELECT files FROM seen WHERE job_id = ?1", [job_id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let read = |b: &[u8]| u64::from_le_bytes(b.try_into().unwrap());
+        Ok(blob.map(|b| b.chunks_exact(8).map(read).collect()))
+    }
+
+    pub fn save_seen(&self, job_id: i64, seen: &[u64]) -> rusqlite::Result<()> {
+        let blob: Vec<u8> = seen.iter().flat_map(|k| k.to_le_bytes()).collect();
+        self.conn.execute(
+            "INSERT INTO seen (job_id, files) VALUES (?1, ?2)
+             ON CONFLICT(job_id) DO UPDATE SET files = ?2",
+            params![job_id, blob],
+        )?;
+        Ok(())
+    }
+
+    /// Files SpaceWastNoMore itself moved or renamed are not new to any job.
+    pub fn add_seen(&self, keys: &[u64]) -> rusqlite::Result<()> {
+        let mut st = self.conn.prepare("SELECT job_id FROM seen")?;
+        let jobs: Vec<i64> = st
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in jobs {
+            let mut seen = self.seen(id)?.unwrap_or_default();
+            seen.extend(keys);
+            seen.sort_unstable();
+            seen.dedup();
+            self.save_seen(id, &seen)?;
+        }
+        Ok(())
     }
 
     pub fn hash_cache(&self) -> rusqlite::Result<HashCache> {
@@ -923,6 +1015,35 @@ mod tests {
         fresh[0].1.md5 = "y".into();
         db.upsert_hashes(&fresh).unwrap();
         assert_eq!(db.hash_cache().unwrap()["c:/a"].md5, "y");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn marks_and_what_a_scan_saw_are_kept() {
+        use sift_core::marks::Relation;
+        let p = tmp("marks");
+        let db = Db::open(&p).unwrap();
+        let mark = Mark {
+            relation: Relation::Unrelated,
+            contents: vec![(1, "a".into()), (2, "b".into())],
+        };
+        let first = db.add_mark("a.pdf, b.pdf", &mark).unwrap();
+        db.add_mark("c.pdf, d.pdf", &mark).unwrap();
+        db.remove_mark(first).unwrap();
+        let all = db.marks().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(
+            (all[0].label.as_str(), &all[0].mark),
+            ("c.pdf, d.pdf", &mark)
+        );
+        let id = db.create_job(&Job::default()).unwrap();
+        assert_eq!(db.seen(id).unwrap(), None);
+        db.save_seen(id, &[3, u64::MAX]).unwrap();
+        assert_eq!(db.seen(id).unwrap(), Some(vec![3, u64::MAX]));
+        db.add_seen(&[5, 3]).unwrap();
+        assert_eq!(db.seen(id).unwrap(), Some(vec![3, 5, u64::MAX]));
+        db.delete_job(id).unwrap();
+        assert_eq!(db.seen(id).unwrap(), None);
         let _ = std::fs::remove_file(&p);
     }
 

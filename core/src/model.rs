@@ -71,9 +71,13 @@ pub struct FileEntry {
     /// each time: see `mark_away`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub away: bool,
-    /// The fingerprint of its content, for files of which the scan found a copy.
+    /// The fingerprint of its content, for files the scan had to read: those with a copy, and
+    /// those that may be marked (see `marks`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub md5: Option<String>,
+    /// Not there, or not like this, at the job's scan before this one.
+    #[serde(default, rename = "new", skip_serializing_if = "std::ops::Not::not")]
+    pub is_new: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -161,6 +165,9 @@ pub struct Group {
     /// For versions: the files by version, then date, the newest first.
     #[serde(default, rename = "newestFirst")]
     pub newest_first: Vec<u32>,
+    /// For variants: the user said before that all of these are variants of each other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub known: bool,
 }
 
 impl Group {
@@ -176,6 +183,7 @@ impl Group {
             why: Vec::new(),
             strong: false,
             newest_first: Vec::new(),
+            known: false,
         }
     }
 }
@@ -247,6 +255,10 @@ pub struct ScanResult {
     /// (see `regroup`). None for Easy, and for results saved by older versions.
     #[serde(default)]
     pub matched: Option<Matched>,
+    /// A short fingerprint of every file the scan looked at, in order, for the next scan to tell
+    /// what is new. Kept apart from the result: it can be long.
+    #[serde(skip)]
+    pub seen: Vec<u64>,
 }
 
 /// What it takes to match the variants of a result again.

@@ -542,9 +542,144 @@ pub fn version_text(v: &[u64]) -> String {
         .join(".")
 }
 
+/// Words a program, a phone or Windows gives a file when it has no name for it.
+const NO_NAME: &[&str] = &[
+    "afbeelding",
+    "archief",
+    "archive",
+    "attachment",
+    "bestand",
+    "bijlage",
+    "bitmap",
+    "book",
+    "clip",
+    "copy",
+    "doc",
+    "document",
+    "download",
+    "dsc",
+    "dscn",
+    "excel",
+    "file",
+    "foto",
+    "image",
+    "img",
+    "kopie",
+    "map",
+    "microsoft",
+    "mov",
+    "naamloos",
+    "new",
+    "nieuw",
+    "nieuwe",
+    "photo",
+    "picture",
+    "powerpoint",
+    "presentatie",
+    "presentation",
+    "pxl",
+    "scan",
+    "schermafbeelding",
+    "schermopname",
+    "screenshot",
+    "tekst",
+    "tekstdocument",
+    "temp",
+    "text",
+    "tmp",
+    "unnamed",
+    "untitled",
+    "vid",
+    "video",
+    "werkblad",
+    "word",
+    "worksheet",
+];
+
+/// Whether a file name tells nothing about the file: a code, a number, "download (3)". A date or
+/// a year does tell something.
+pub fn says_little(name: &str) -> bool {
+    let stem = split_ext(name).0.to_lowercase();
+    let number = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_digit());
+    let words: Vec<&str> = stem
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let between = |w: &str, r: std::ops::Range<usize>, low: u32, high: u32| {
+        let n = w.get(r).and_then(|s| s.parse::<u32>().ok());
+        n.is_some_and(|n| (low..=high).contains(&n))
+    };
+    let dated = |w: &&str| {
+        number(w)
+            && match w.len() {
+                4 => between(w, 0..4, 1980, 2039),
+                8 | 14 => {
+                    between(w, 0..4, 1980, 2039) && between(w, 4..6, 1, 12)
+                        || between(w, 4..8, 1980, 2039) && between(w, 2..4, 1, 12)
+                }
+                _ => false,
+            }
+    };
+    let hex = |w: &&str| w.chars().all(|c| c.is_ascii_hexdigit());
+    let lengths: Vec<usize> = words.iter().map(|w| w.len()).collect();
+    if lengths == [8, 4, 4, 4, 12] && words.iter().all(|w| hex(&w)) {
+        return true;
+    }
+    if words.iter().any(|w| dated(&w)) {
+        return false;
+    }
+    // Letters and digits that keep taking turns in one word: "a8f3e2", "xk3f9qz81lmp".
+    let code = |w: &&str| {
+        let kinds: Vec<bool> = w.chars().map(|c| c.is_ascii_digit()).collect();
+        let turns = kinds.windows(2).filter(|k| k[0] != k[1]).count();
+        hex(w) && w.len() >= 6 && turns >= 2 || w.len() >= 10 && turns >= 4
+    };
+    let nothing =
+        |w: &&str| number(w) || NO_NAME.contains(&w.trim_end_matches(|c: char| c.is_ascii_digit()));
+    words.iter().all(|w| code(w) || nothing(w))
+}
+
 #[cfg(test)]
 mod tests {
     use super::clean_name;
+
+    #[test]
+    fn names_that_say_little() {
+        for n in [
+            "a8f3e2.pdf",
+            "3f2504e0-4f89-11d3-9a0c-0305e82c3301.zip",
+            "1234567.pdf",
+            "download (3).pdf",
+            "Untitled.docx",
+            "IMG_2041.jpg",
+            "xk3f9qz81lmp.zip",
+            "New Text Document.txt",
+            "Nieuw tekstdocument.txt",
+            "Nieuw Microsoft Word Document.docx",
+            "DSC_0042.JPG",
+            "Screenshot (12).png",
+            "Doc1.docx",
+            "Map1.xlsx",
+        ] {
+            assert!(super::says_little(n), "{n}");
+        }
+        for n in [
+            "Invoice March.pdf",
+            "20261201_224519.jpg",
+            "2024-05-12.pdf",
+            "vlc-3.0.20.exe",
+            "facade.pdf",
+            "Feb 2024.pdf",
+            "dec2023.pdf",
+            "Deed 2023.pdf",
+            "12-05-2024.pdf",
+            "2024-05.pdf",
+            "Foto 2024-05-12.jpg",
+            "Scan passport.pdf",
+        ] {
+            assert!(!super::says_little(n), "{n}");
+        }
+    }
 
     #[test]
     fn clean_names_drop_copy_marks_and_keep_case() {

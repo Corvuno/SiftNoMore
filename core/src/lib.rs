@@ -3,6 +3,7 @@
 
 pub mod dupes;
 pub mod keep;
+pub mod marks;
 pub mod model;
 pub mod names;
 pub mod old;
@@ -28,6 +29,10 @@ pub struct ScanRequest {
     pub find_old: bool,
     pub find_dupes: bool,
     pub settings: presets::JobSettings,
+    /// What the user said files are to each other, oldest first.
+    pub marks: Vec<marks::Mark>,
+    /// `seen` of the job's scan before this one, when there was one.
+    pub seen: Option<Vec<u64>>,
     pub now: i64,
 }
 
@@ -37,6 +42,14 @@ pub enum Progress {
     Looking { files: u64 },
     Comparing { done: u64, total: u64 },
     Checking,
+}
+
+/// A short fingerprint of a file as a scan finds it: another place, name, size or date is another.
+pub fn seen_key(path: &str, size: u64, modified: i64) -> u64 {
+    use md5::{Digest, Md5};
+    let text = format!("{}|{size}|{modified}", scan::norm_path(path));
+    let d = Md5::digest(text.as_bytes());
+    u64::from_le_bytes(d[..8].try_into().unwrap())
 }
 
 pub fn run(
@@ -55,10 +68,22 @@ pub fn run(
     for f in &mut files {
         f.kept = keep.contains(&scan::norm_path(&f.path));
     }
+    let keys: Vec<u64> = files
+        .par_iter()
+        .map(|f| seen_key(&f.path, f.size, f.modified))
+        .collect();
+    if let Some(before) = &req.seen {
+        for (f, k) in files.iter_mut().zip(&keys) {
+            f.is_new = before.binary_search(k).is_err();
+        }
+    }
+    let mut seen = keys;
+    seen.sort_unstable();
     let mut result = ScanResult {
         started_at: req.now,
         folders: req.folders.iter().map(|f| f.path.clone()).collect(),
         stats: walked.stats,
+        seen,
         ..Default::default()
     };
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
@@ -106,6 +131,16 @@ pub fn run(
             files[i as usize].md5 = g.fingerprint.clone();
         }
     }
+    // A marked file is known by its content, wherever it is now, so the few files with the size of
+    // one are read.
+    let marks = marks::Marks::new(&req.marks);
+    if can_regroup {
+        let ids: HashSet<u32> = groups.iter().flat_map(|g| g.files.clone()).collect();
+        let pool: Vec<&FileEntry> = ids.iter().map(|&i| &files[i as usize]).collect();
+        for (i, md5) in read_marked(&pool, &marks, cache, &hashing) {
+            files[i as usize].md5 = Some(md5);
+        }
+    }
     // Which installer is the newest goes by the job's own setting: the loosest also ties
     // together what has little to do with each other.
     let mut pool: Vec<u32> = groups.iter().flat_map(|g| g.files.clone()).collect();
@@ -122,7 +157,7 @@ pub fn run(
             .collect();
         let mut s = settings.dupes(false);
         s.checks.version = true;
-        Some(dupes::variants_of(&pool, &s))
+        Some(dupes::variants_of(&pool, &s, &marks))
     } else {
         None
     };
@@ -174,6 +209,7 @@ pub fn run(
                 kept: false,
                 away: false,
                 md5: None,
+                is_new: false,
             },
         );
         if let Some(Some((host, detail))) = origins.get(&id).cloned() {
@@ -191,15 +227,34 @@ pub fn run(
             settings: settings.clone(),
             files: pool,
         });
-        regroup(&mut result, settings.looseness, settings.checks);
+        regroup(&mut result, settings.looseness, settings.checks, &marks);
     }
     result.fill_keys();
     result
 }
 
+/// The fingerprints, by id, of the files that may be in a mark and were not read yet.
+pub fn read_marked(
+    files: &[&FileEntry],
+    marks: &marks::Marks,
+    cache: &dupes::HashCache,
+    h: &dupes::Hashing,
+) -> Vec<(u32, String)> {
+    files
+        .par_iter()
+        .filter(|f| f.md5.is_none() && !f.away && marks.may_have(f.size))
+        .filter_map(|f| Some((f.id, dupes::fingerprint(f, cache, h)?)))
+        .collect()
+}
+
 /// Matches the variants of a result again, looser or tighter, without looking at the disk. Copies
 /// and old files stay as they are. False when the result can't do this: it needs a new scan.
-pub fn regroup(result: &mut ScanResult, looseness: u8, checks: presets::Checks) -> bool {
+pub fn regroup(
+    result: &mut ScanResult,
+    looseness: u8,
+    checks: presets::Checks,
+    marks: &marks::Marks,
+) -> bool {
     let Some(matched) = result.matched.as_mut() else {
         return false;
     };
@@ -209,7 +264,7 @@ pub fn regroup(result: &mut ScanResult, looseness: u8, checks: presets::Checks) 
     let ids: HashSet<u32> = matched.files.iter().copied().collect();
     let files = result.files.iter().filter(|f| ids.contains(&f.id));
     let files: Vec<FileEntry> = files.cloned().collect();
-    let mut found = dupes::variants_of(&files, &settings.dupes(false));
+    let mut found = dupes::variants_of(&files, &settings.dupes(false), marks);
     found.retain(|g| settings.wants(g.kind));
     let kept: HashSet<u32> = result
         .files
@@ -445,10 +500,11 @@ mod tests {
         let mut r = go(&req);
         assert_eq!(r.groups.len(), 2, "{:?}", names(&r));
         let all = presets::Checks::default();
+        let none = marks::Marks::default();
         for (step, groups) in [(1, 2), (2, 2), (3, 3), (4, 3), (5, 4), (1, 2)] {
             // Saved and opened again in between, as the app does.
             r = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
-            assert!(regroup(&mut r, step, all));
+            assert!(regroup(&mut r, step, all, &none));
             assert_eq!(r.groups.len(), groups, "step {step}: {:?}", names(&r));
             // A new scan at that step says the same.
             req.settings.looseness = step;
@@ -462,12 +518,12 @@ mod tests {
         // What goes outside the shown groups is not reported as gone.
         std::fs::remove_file(d.path().join("Offer kitchen red.pdf")).unwrap();
         assert_eq!(recheck(&mut r), 0);
-        assert!(regroup(&mut r, 5, all));
+        assert!(regroup(&mut r, 5, all, &none));
         assert_eq!(r.groups.len(), 3);
 
         // Each check can be off on its own; copies stay whatever is off.
         let count = |r: &mut ScanResult, checks| {
-            assert!(regroup(r, 3, checks));
+            assert!(regroup(r, 3, checks, &none));
             r.groups.len()
         };
         assert_eq!(count(&mut r, all), 3);
@@ -486,7 +542,104 @@ mod tests {
 
         // Easy never looked for variants, so it can't bring them in.
         req.settings.compare = presets::Compare::Easy;
-        assert!(!regroup(&mut go(&req), 5, all));
+        assert!(!regroup(&mut go(&req), 5, all, &none));
+    }
+
+    #[test]
+    fn marks_hold_after_a_move_and_at_every_step() {
+        use marks::{Mark, Marks, Relation};
+        let d = tempfile::tempdir().unwrap();
+        let all = ["Thesis v1.docx", "Thesis v2.docx", "Thesis v3.docx"];
+        for n in all {
+            std::fs::write(d.path().join(n), format!("{n} text")).unwrap();
+        }
+        let mut req = request(d.path(), false, true);
+        let names = |r: &ScanResult, g: &model::Group| -> Vec<String> {
+            let name = |i: &u32| r.files.iter().find(|f| f.id == *i).unwrap().name.clone();
+            let mut v: Vec<String> = g.files.iter().map(name).collect();
+            v.sort();
+            v
+        };
+        let r = go(&req);
+        assert_eq!(names(&r, &r.groups[0]), all);
+        let content = |n: &str| {
+            let f = r.files.iter().find(|f| f.name == n).unwrap();
+            let cancel = AtomicBool::new(false);
+            let h = dupes::Hashing {
+                cancel: &cancel,
+                progress: &|_, _| {},
+                fresh: None,
+            };
+            let md5 = dupes::fingerprint(f, &Default::default(), &h).unwrap();
+            (f.size, md5)
+        };
+        let mark = |relation, names: &[&str]| Mark {
+            relation,
+            contents: names.iter().map(|n| content(n)).collect(),
+        };
+
+        // Not related: apart at every step, also after a move and a new name.
+        let apart = mark(Relation::Unrelated, &[all[0], all[1]]);
+        let known = mark(Relation::Variants, &all);
+        req.marks = vec![apart.clone()];
+        std::fs::create_dir(d.path().join("sub")).unwrap();
+        std::fs::rename(d.path().join(all[1]), d.path().join("sub/Thesis v4.docx")).unwrap();
+        for step in 1..=5 {
+            req.settings.looseness = step;
+            let r = go(&req);
+            assert_eq!(r.groups.len(), 1);
+            let n = names(&r, &r.groups[0]);
+            assert_eq!(n.len(), 2);
+            assert!(!(n.contains(&all[0].into()) && n.contains(&"Thesis v4.docx".into())));
+            // A copy stays with its like: a mark is about different contents.
+            let copy = d.path().join("Thesis v1 (1).docx");
+            std::fs::copy(d.path().join(all[0]), &copy).unwrap();
+            let r = go(&req);
+            let has = |g: &&model::Group| g.kind != model::GroupKind::Copies;
+            let n = names(&r, r.groups.iter().find(has).unwrap());
+            assert_eq!(
+                n.contains(&all[0].into()),
+                n.contains(&"Thesis v1 (1).docx".into())
+            );
+            std::fs::remove_file(copy).unwrap();
+        }
+
+        // Known variants: said of the whole group, until another file joins it. The last mark wins.
+        req.marks = vec![apart, known.clone()];
+        let mut r = go(&req);
+        assert_eq!(r.groups[0].files.len(), 3);
+        assert!(r.groups[0].known);
+        assert!(regroup(&mut r, 5, Default::default(), &Marks::default()));
+        assert!(!r.groups[0].known);
+        assert!(regroup(
+            &mut r,
+            5,
+            Default::default(),
+            &Marks::new(&[known])
+        ));
+        assert!(r.groups[0].known);
+        std::fs::write(d.path().join("Thesis v5.docx"), "more").unwrap();
+        assert!(!go(&req).groups[0].known);
+    }
+
+    #[test]
+    fn new_files_are_those_the_last_scan_did_not_see() {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["a.pdf", "b.pdf"] {
+            std::fs::write(d.path().join(n), "same bytes").unwrap();
+        }
+        let mut req = request(d.path(), false, true);
+        let new = |r: &ScanResult| -> Vec<String> {
+            let new = r.files.iter().filter(|f| f.is_new);
+            new.map(|f| f.name.clone()).collect()
+        };
+        // Without a scan before it nothing is called new.
+        let first = go(&req);
+        assert!(new(&first).is_empty());
+        req.seen = Some(first.seen);
+        assert!(new(&go(&req)).is_empty());
+        std::fs::write(d.path().join("c.pdf"), "same bytes").unwrap();
+        assert_eq!(new(&go(&req)), ["c.pdf"]);
     }
 
     #[test]
