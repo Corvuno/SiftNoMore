@@ -1,6 +1,6 @@
 //! Walking the folders the user chose and reading what each file is, without opening it.
 
-use crate::model::{FileEntry, Kind, Stats};
+use crate::model::{FileEntry, FolderTotals, Kind, Stats};
 use crate::names::split_ext;
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use std::collections::HashSet;
@@ -147,6 +147,10 @@ pub fn walk(
     };
     let mut seen_paths: HashSet<String> = HashSet::new();
     for folder in folders {
+        out.stats.folders.push(FolderTotals {
+            path: folder.path.clone(),
+            ..Default::default()
+        });
         let mut walker = WalkDir::new(&folder.path).follow_links(false);
         if !folder.recursive {
             walker = walker.max_depth(1);
@@ -218,6 +222,11 @@ pub fn walk(
             }
             out.stats.files_seen += 1;
             out.stats.bytes_seen += meta.len();
+            if let Some(t) = out.stats.folders.last_mut() {
+                t.files += 1;
+                t.bytes += meta.len();
+                *t.kinds.entry(entry.kind).or_default() += meta.len();
+            }
             out.files.push(entry);
             if out.stats.files_seen.is_multiple_of(2000) {
                 progress(out.stats.files_seen);

@@ -202,6 +202,17 @@ pub fn group_key(kind: GroupKind, paths: &[&str]) -> String {
     key_of_text(&format!("{}:{}", kind.name(), p.join("|")))
 }
 
+/// What a scan found in one of its folders, subfolders included.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderTotals {
+    pub path: String,
+    pub files: u64,
+    pub bytes: u64,
+    /// Bytes per kind of file.
+    pub kinds: std::collections::HashMap<Kind, u64>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Stats {
@@ -210,6 +221,10 @@ pub struct Stats {
     pub folders_seen: u64,
     pub unreadable: u64,
     pub hashed_bytes: u64,
+    /// In the job's order. A file in overlapping folders counts for the first. Empty in results
+    /// saved by older versions.
+    #[serde(default)]
+    pub folders: Vec<FolderTotals>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

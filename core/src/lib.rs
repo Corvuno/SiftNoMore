@@ -306,6 +306,12 @@ mod tests {
         let mut r = go(&req);
         assert_eq!(r.groups[0].files.len(), 3);
         assert!(mark_away(&mut r).is_empty());
+        // The scan says what each folder holds, and that survives being saved.
+        let text = serde_json::to_string(&r).unwrap();
+        assert!(text.contains(r#""kinds":{"document":20}"#));
+        let saved: ScanResult = serde_json::from_str(&text).unwrap();
+        let files: Vec<u64> = saved.stats.folders.iter().map(|t| t.files).collect();
+        assert_eq!(files, [2, 1]);
 
         // The drive is pulled out, and a file elsewhere is really deleted.
         let off = d.path().join("unplugged");
