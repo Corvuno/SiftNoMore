@@ -105,6 +105,14 @@ pub struct JobState {
     pub sel_dupes: Vec<String>,
     pub reviewed: Vec<String>,
     pub ignored: Vec<String>,
+    /// Files marked to stay.
+    pub keep: Vec<String>,
+    /// Files whose mark was set by hand: no keep rule changes those.
+    pub own: Vec<String>,
+    /// Files held in place for this job, whatever is tried around them.
+    pub locked: Vec<String>,
+    /// How the window shows the result (filters, sorting). Only the window reads it.
+    pub view: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Serialize)]

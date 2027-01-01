@@ -211,6 +211,7 @@ pub fn walk(
                 origin: None,
                 origin_detail: None,
                 kept: false,
+                away: false,
             };
             if !filters.allows(&entry) {
                 continue;

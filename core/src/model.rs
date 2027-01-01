@@ -67,6 +67,10 @@ pub struct FileEntry {
     /// On the keep-list: shown so a group makes sense, never suggested for removal.
     #[serde(default)]
     pub kept: bool,
+    /// In a scanned folder that can't be found now (its drive is not connected). Worked out again
+    /// each time: see `mark_away`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub away: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

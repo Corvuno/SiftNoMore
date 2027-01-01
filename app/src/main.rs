@@ -137,6 +137,8 @@ struct Opened {
     result: Option<ScanResult>,
     state: JobState,
     dropped: usize,
+    /// Scanned folders that can't be found now. Their files stay in the result, marked `away`.
+    away: Vec<sift_core::AwayFolder>,
 }
 
 fn order_of(job: &Job) -> Vec<String> {
@@ -185,8 +187,15 @@ fn prune_state(state: &mut JobState, r: &ScanResult) {
         .collect();
     let keys: HashSet<&str> = r.groups.iter().map(|g| g.key.as_str()).collect();
     let live = |p: &String| paths.contains(&sift_core::scan::norm_path(p));
-    state.sel_old.retain(live);
-    state.sel_dupes.retain(live);
+    for list in [
+        &mut state.sel_old,
+        &mut state.sel_dupes,
+        &mut state.keep,
+        &mut state.own,
+        &mut state.locked,
+    ] {
+        list.retain(live);
+    }
     state.reviewed.retain(|k| keys.contains(k.as_str()));
     state.ignored.retain(|k| keys.contains(k.as_str()));
 }
@@ -203,6 +212,7 @@ async fn job_open(handle: tauri::AppHandle, id: i64) -> Res<String> {
             (job, db.job_result(id).map_err(err)?)
         };
         let mut dropped = 0;
+        let mut away = Vec::new();
         let mut result = match json {
             Some(j) => serde_json::from_str::<ScanResult>(&j).ok(),
             None => None,
@@ -215,6 +225,7 @@ async fn job_open(handle: tauri::AppHandle, id: i64) -> Res<String> {
                     *k = new.clone();
                 }
             }
+            away = sift_core::mark_away(r);
             dropped = sift_core::recheck(r);
             let db = app.db.lock().unwrap();
             mark_kept(&db, r);
@@ -232,6 +243,7 @@ async fn job_open(handle: tauri::AppHandle, id: i64) -> Res<String> {
             result,
             state,
             dropped,
+            away,
         })
         .map_err(err)
     })
@@ -430,6 +442,16 @@ async fn scan(handle: tauri::AppHandle, job_id: i64) -> Res<String> {
             if folders.is_empty() {
                 return Err("Tick at least one folder to look in first.".into());
             }
+            // Scanning without it would replace the saved result with one that lacks its files.
+            if let Some(f) = folders
+                .iter()
+                .find(|f| !std::path::Path::new(&f.path).is_dir())
+            {
+                return Err(format!(
+                    "{} can't be found. Connect its drive, or untick the folder, and scan again.",
+                    f.path
+                ));
+            }
             let req = sift_core::ScanRequest {
                 folders,
                 skip: db.skip_patterns().map_err(err)?,
@@ -471,6 +493,7 @@ async fn scan(handle: tauri::AppHandle, job_id: i64) -> Res<String> {
                 result: None,
                 state: JobState::default(),
                 dropped: 0,
+                away: Vec::new(),
             })
             .map_err(err);
         }
@@ -485,6 +508,7 @@ async fn scan(handle: tauri::AppHandle, job_id: i64) -> Res<String> {
             result: Some(result),
             state,
             dropped: 0,
+            away: Vec::new(),
         })
         .map_err(err)
     })
@@ -518,8 +542,12 @@ fn make_plan(
         .ok_or("That job is gone.")?;
     req.folder_order = order_of(&job);
     req.roots = req.folder_order.clone();
-    let results = app.results.lock().unwrap();
-    let result = results.get(&job_id).ok_or("Scan or open this job first.")?;
+    let mut results = app.results.lock().unwrap();
+    let result = results
+        .get_mut(&job_id)
+        .ok_or("Scan or open this job first.")?;
+    // A drive can have been pulled out since the job was opened.
+    sift_core::mark_away(result);
     Ok(sift_core::plan::build(result, &req, &|p| {
         std::path::Path::new(p).exists()
     }))

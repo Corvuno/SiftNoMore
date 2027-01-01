@@ -154,6 +154,8 @@ pub struct Plan {
     pub skipped: Vec<Skip>,
     /// Groups the folder order could not decide (a tie, or no copy in a listed folder).
     pub undecided: usize,
+    /// Groups left alone because a file in them is out of reach (its drive is not connected).
+    pub away: usize,
     /// Groups in which every file would go.
     pub wiped: Vec<String>,
     pub totals: Totals,
@@ -313,7 +315,13 @@ pub fn build(result: &ScanResult, req: &ActRequest, exists: &dyn Fn(&str) -> boo
         .locked
         .iter()
         .copied()
-        .chain(result.files.iter().filter(|f| f.kept).map(|f| f.id))
+        .chain(
+            result
+                .files
+                .iter()
+                .filter(|f| f.kept || f.away)
+                .map(|f| f.id),
+        )
         .collect();
     let sel_dupes: HashSet<u32> = req.selected_dupes.iter().copied().collect();
     let sel_old: HashSet<u32> = req.selected_old.iter().copied().collect();
@@ -324,12 +332,22 @@ pub fn build(result: &ScanResult, req: &ActRequest, exists: &dyn Fn(&str) -> boo
     let mut stays: Vec<(u32, Level, usize)> = Vec::new();
     let mut acted: Vec<&crate::model::Group> = Vec::new();
     let mut undecided = 0;
+    let mut away = 0;
+
+    // A copy that is out of reach may not be there any more, so it is no reason to remove another.
+    let out_of_reach = |g: &crate::model::Group| {
+        let gone = |id: &u32| by_id.get(id).is_some_and(|f| f.away);
+        g.files.iter().any(gone)
+    };
 
     // What the person picked by hand goes. A strategy then keeps one of what is still left, copies
     // first, so two levels can never each remove the file the other one meant to keep.
     let mut leaving: HashSet<u32> = HashSet::new();
     for sg in &req.shown_groups {
         let by_hand = groups.get(sg.key.as_str()).is_some_and(|g| {
+            if out_of_reach(g) {
+                return false;
+            }
             let level = level_of(g.kind);
             (if level == Level::Sure {
                 req.sure
@@ -363,6 +381,10 @@ pub fn build(result: &ScanResult, req: &ActRequest, exists: &dyn Fn(&str) -> boo
             req.not_sure
         };
         if strategy == Strategy::Leave {
+            continue;
+        }
+        if out_of_reach(g) {
+            away += 1;
             continue;
         }
         let ids: Vec<u32> = sg
@@ -458,6 +480,7 @@ pub fn build(result: &ScanResult, req: &ActRequest, exists: &dyn Fn(&str) -> boo
 
     let mut plan = Plan {
         undecided,
+        away,
         wiped,
         ..Default::default()
     };
@@ -589,6 +612,7 @@ mod tests {
             origin: None,
             origin_detail: None,
             kept: false,
+            away: false,
         }
     }
 
@@ -654,6 +678,26 @@ mod tests {
         assert_eq!(p.items[1].fate, Fate::Stays);
         assert_eq!((p.totals.go, p.totals.stay), (1, 1));
         assert!(p.wiped.is_empty());
+    }
+
+    #[test]
+    fn a_group_with_a_file_out_of_reach_is_left_alone() {
+        let mut r = two_copies();
+        r.files[1].away = true;
+        for sure in [Strategy::Selected, Strategy::Oldest, Strategy::Newest] {
+            let req = ActRequest {
+                sure,
+                old: Strategy::Selected,
+                shown_groups: shown(&r),
+                selected_dupes: vec![0, 1],
+                shown_old: vec![1],
+                selected_old: vec![1],
+                ..Default::default()
+            };
+            let p = build(&r, &req, &none);
+            assert!(p.ops.is_empty());
+            assert_eq!(p.away, 1);
+        }
     }
 
     #[test]
