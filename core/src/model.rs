@@ -71,6 +71,9 @@ pub struct FileEntry {
     /// each time: see `mark_away`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub away: bool,
+    /// The fingerprint of its content, for files of which the scan found a copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub md5: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -233,15 +236,35 @@ pub struct ScanResult {
     pub started_at: i64,
     pub finished_at: i64,
     pub folders: Vec<String>,
-    /// Only the files that appear in `old` or `groups`.
+    /// The files that appear in `old` or `groups`, and with `matched` also those that a looser
+    /// match would bring in. See `shown`.
     pub files: Vec<FileEntry>,
     pub old: Vec<OldItem>,
     pub groups: Vec<Group>,
     pub stats: Stats,
     pub cancelled: bool,
+    /// How `groups` was made, when variants can be matched again without a scan
+    /// (see `regroup`). None for Easy, and for results saved by older versions.
+    #[serde(default)]
+    pub matched: Option<Matched>,
+}
+
+/// What it takes to match the variants of a result again.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Matched {
+    pub settings: crate::presets::JobSettings,
+    /// The files the loosest match ties to another. Old files that nothing is like are not in it.
+    pub files: Vec<u32>,
 }
 
 impl ScanResult {
+    /// The files that appear in `old` or `groups`.
+    pub fn shown(&self) -> std::collections::HashSet<u32> {
+        let old = self.old.iter().map(|o| o.file);
+        old.chain(self.groups.iter().flat_map(|g| g.files.iter().copied()))
+            .collect()
+    }
+
     /// Gives every group its key (results saved by older versions have none).
     pub fn fill_keys(&mut self) {
         let by_id: std::collections::HashMap<u32, &str> =

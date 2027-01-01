@@ -4,6 +4,7 @@
 
 use crate::model::{FileEntry, Group, GroupKind, Why};
 use crate::names::{self, CopyMark, Family, Identity, NameParts};
+use crate::presets::Checks;
 use md5::{Digest, Md5};
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -35,6 +36,8 @@ pub struct DupeSettings {
     pub read_content: bool,
     /// Look for variants too.
     pub variants: bool,
+    /// What may tie variants together.
+    pub checks: Checks,
 }
 
 impl Default for DupeSettings {
@@ -45,6 +48,7 @@ impl Default for DupeSettings {
             strong_only: false,
             read_content: true,
             variants: true,
+            checks: Checks::default(),
         }
     }
 }
@@ -371,13 +375,17 @@ fn places_of(detail: &str) -> Vec<String> {
 struct Places<'a> {
     files: &'a [FileEntry],
     origin: &'a dyn Fn(&FileEntry) -> Option<String>,
+    checks: Checks,
     read: HashMap<u32, Vec<String>>,
 }
 
 impl Places<'_> {
     fn of(&mut self, id: u32) -> &[String] {
-        let (files, origin) = (self.files, self.origin);
+        let (files, origin, on) = (self.files, self.origin, self.checks.site);
         self.read.entry(id).or_insert_with(|| {
+            if !on {
+                return Vec::new();
+            }
             origin(&files[id as usize])
                 .map(|d| places_of(&d))
                 .unwrap_or_default()
@@ -394,11 +402,11 @@ impl Places<'_> {
         }
         out
     }
-}
 
-/// The smaller file is at least three quarters of the larger.
-fn like_size(a: u64, b: u64) -> bool {
-    a.min(b) as u128 * 4 >= a.max(b) as u128 * 3
+    /// The smaller file is at least three quarters of the larger.
+    fn like_size(&self, a: u64, b: u64) -> bool {
+        self.checks.size && a.min(b) as u128 * 4 >= a.max(b) as u128 * 3
+    }
 }
 
 /// How two files came to be linked.
@@ -460,7 +468,7 @@ impl Clusters {
         let mut by_size = ids.to_vec();
         by_size.sort_by_key(|&i| files[i as usize].size);
         for w in by_size.windows(2) {
-            if like_size(files[w[0] as usize].size, files[w[1] as usize].size) {
+            if places.like_size(files[w[0] as usize].size, files[w[1] as usize].size) {
                 self.link(w[0], w[1], how);
             }
         }
@@ -485,7 +493,7 @@ impl Clusters {
             let mut last: [Option<u32>; 2] = [None, None];
             for &(i, side) in &all {
                 if let Some(j) = last[1 - side] {
-                    if like_size(size(i), size(j)) {
+                    if places.like_size(size(i), size(j)) {
                         self.link(i, j, how);
                     }
                 }
@@ -662,6 +670,41 @@ pub fn find(
         groups.extend(variants(files, &parts, settings, &content_of, origin));
     }
 
+    sort(&mut groups);
+    (groups, hashed)
+}
+
+/// The variants among files of which the contents (`md5`) and origins are known already, as in a
+/// scan's result. Unlike in `find`, a file's id need not be its place in the list.
+pub fn variants_of(files: &[FileEntry], settings: &DupeSettings) -> Vec<Group> {
+    let mut contents: HashMap<(u64, &str), usize> = HashMap::new();
+    let mut content_of: HashMap<u32, usize> = HashMap::new();
+    let mut placed: Vec<FileEntry> = Vec::with_capacity(files.len());
+    for (i, f) in files.iter().enumerate() {
+        if let Some(md5) = &f.md5 {
+            let n = contents.len();
+            content_of.insert(i as u32, *contents.entry((f.size, md5)).or_insert(n));
+        }
+        placed.push(FileEntry {
+            id: i as u32,
+            ..f.clone()
+        });
+    }
+    let parts: Vec<NameParts> = placed.par_iter().map(|f| names::parse(&f.name)).collect();
+    let mut groups = variants(&placed, &parts, settings, &content_of, &|f| {
+        f.origin_detail.clone()
+    });
+    let id = |i: &mut u32| *i = files[*i as usize].id;
+    for g in &mut groups {
+        g.files.iter_mut().for_each(id);
+        g.newest_first.iter_mut().for_each(id);
+        id(&mut g.suggested);
+    }
+    groups
+}
+
+/// Copies first, then the variants with the most behind them.
+pub fn sort(groups: &mut [Group]) {
     groups.sort_by(|a, b| {
         (
             a.kind != GroupKind::Copies,
@@ -678,7 +721,6 @@ pub fn find(
                 &b.files,
             ))
     });
-    (groups, hashed)
 }
 
 fn variants(
@@ -707,6 +749,7 @@ fn variants(
     let mut places = Places {
         files,
         origin,
+        checks: settings.checks,
         read: HashMap::new(),
     };
     let mut clusters = Clusters::new(files.len());
@@ -754,17 +797,20 @@ fn variants(
     }
 
     // B. The same thing under another name: other version, format, build or wording.
-    let mut by_identity: HashMap<(&Family, &str), Vec<u32>> = HashMap::new();
+    //    With versions off, each version is a thing of its own.
+    type Version<'a> = Option<&'a Vec<u64>>;
+    let mut by_identity: HashMap<(&Family, &str, Version), Vec<u32>> = HashMap::new();
     for f in big_enough() {
         let i = &ids[f.id as usize];
+        let version = i.version.as_ref().filter(|_| !settings.checks.version);
         if !i.key.is_empty() && !common(f.id) {
             by_identity
-                .entry((&i.family, i.key.as_str()))
+                .entry((&i.family, i.key.as_str(), version))
                 .or_default()
                 .push(f.id);
         }
     }
-    for ((_, key), members) in &by_identity {
+    for ((_, key, _), members) in &by_identity {
         if members.iter().all(|&i| base_key(i) == base_key(members[0])) {
             continue;
         }
@@ -886,8 +932,8 @@ fn describe(
 
     let mut sizes: Vec<u64> = group.iter().map(|&i| file(i).size).collect();
     sizes.sort_unstable();
-    let some_size = sizes.windows(2).any(|w| like_size(w[0], w[1]));
-    let every_size = like_size(sizes[0], sizes[sizes.len() - 1]);
+    let some_size = sizes.windows(2).any(|w| places.like_size(w[0], w[1]));
+    let every_size = places.like_size(sizes[0], sizes[sizes.len() - 1]);
     let by_place = places.by_place(&group);
     let some_place = by_place.values().any(|v| v.len() > 1);
     let every_place = by_place.values().any(|v| v.len() == group.len());
@@ -991,6 +1037,7 @@ mod tests {
                 origin_detail: None,
                 kept: false,
                 away: false,
+                md5: None,
             });
         }
         Fixture { _dir: d, files }
@@ -1023,6 +1070,12 @@ mod tests {
         strong_only: false,
         read_content: true,
         variants: true,
+        checks: Checks {
+            name: true,
+            version: true,
+            size: true,
+            site: true,
+        },
     };
 
     #[test]
@@ -1178,6 +1231,7 @@ mod tests {
                     origin_detail: (!url.is_empty()).then(|| format!("File: {url}")),
                     kept: false,
                     away: false,
+                    md5: None,
                 }
             })
             .collect()
@@ -1431,6 +1485,7 @@ mod tests {
                         origin_detail: Some("File: https://videolan.org/x".into()),
                         kept: false,
                         away: false,
+                        md5: None,
                     }
                 })
                 .collect()

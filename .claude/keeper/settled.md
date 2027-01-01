@@ -76,6 +76,11 @@ A job compares in one of two ways:
   name always has to point to the same thing first. A like size and the same download site make a
   match stronger; alone they never match, because thousands of unrelated files share a site.
 
+**The slider also works on the results.** An Advanced scan looks at the loosest step once and saves
+every file that can match; moving the slider, or switching off a check (alike names, versions, size,
+download site), matches those again without a scan. Selections and marks on groups that drop out of
+sight are kept. Which installer is replaced by a newer one goes by the scan, not by the slider.
+
 One slider, "How loosely to match" (Tightest to Loosest), sets how freely Advanced matches. Each
 step finds what the tighter one finds and more. Numbered and dated series (chapters, episodes,
 invoices, screenshots) are never variants, and names that are only alike never tie more than a

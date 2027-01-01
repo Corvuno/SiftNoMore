@@ -76,6 +76,16 @@ pub fn run(
     }
     dupe_settings.variants =
         req.find_old || (req.find_dupes && settings.compare == presets::Compare::Advanced);
+    // Variants are looked for once at the loosest. What the result shows is then matched among
+    // those files only, the same way as when the user moves the slider afterwards.
+    let can_regroup = req.find_dupes && settings.compare == presets::Compare::Advanced;
+    if can_regroup {
+        dupe_settings.alike = dupes::Alike::OtherWord;
+        dupe_settings.strong_only = false;
+    }
+    // The checks are about the groups shown. Without those, variants only tell which installers
+    // are replaced by a newer one.
+    dupe_settings.checks = presets::Checks::default();
     let hashing = dupes::Hashing {
         cancel,
         progress: &|done, total| progress(Progress::Comparing { done, total }),
@@ -91,23 +101,48 @@ pub fn run(
     progress(Progress::Checking);
     // A group made only of kept files has nothing to decide.
     groups.retain(|g| g.files.iter().any(|&i| !files[i as usize].kept));
+    for g in groups.iter().filter(|g| g.fingerprint.is_some()) {
+        for &i in &g.files {
+            files[i as usize].md5 = g.fingerprint.clone();
+        }
+    }
+    // Which installer is the newest goes by the job's own setting: the loosest also ties
+    // together what has little to do with each other.
+    let mut pool: Vec<u32> = groups.iter().flat_map(|g| g.files.clone()).collect();
+    pool.sort_unstable();
+    pool.dedup();
+    let versions = if can_regroup && req.find_old {
+        let pool: Vec<FileEntry> = pool
+            .par_iter()
+            .map(|&i| {
+                let f = files[i as usize].clone();
+                let origin_detail = origin(&f);
+                FileEntry { origin_detail, ..f }
+            })
+            .collect();
+        let mut s = settings.dupes(false);
+        s.checks.version = true;
+        Some(dupes::variants_of(&pool, &s))
+    } else {
+        None
+    };
     let installed = old::Installed::new(&req.installed);
     let old_items = if req.find_old {
         old::find(
             &files,
             &walked.dirs,
             &installed,
-            &groups,
+            versions.as_ref().unwrap_or(&groups),
             &req.settings.old(),
             req.now,
         )
     } else {
         Vec::new()
     };
-    if req.find_dupes {
-        groups.retain(|g| settings.wants(g.kind));
-    } else {
+    if !req.find_dupes {
         groups.clear();
+    } else if !can_regroup {
+        groups.retain(|g| settings.wants(g.kind));
     }
 
     // Keep only the files something points at, and say where each came from.
@@ -138,6 +173,7 @@ pub fn run(
                 origin_detail: None,
                 kept: false,
                 away: false,
+                md5: None,
             },
         );
         if let Some(Some((host, detail))) = origins.get(&id).cloned() {
@@ -149,8 +185,45 @@ pub fn run(
     result.files = shown;
     result.old = old_items;
     result.groups = groups;
+    if can_regroup {
+        result.groups.retain(|g| settings.wants(g.kind));
+        result.matched = Some(model::Matched {
+            settings: settings.clone(),
+            files: pool,
+        });
+        regroup(&mut result, settings.looseness, settings.checks);
+    }
     result.fill_keys();
     result
+}
+
+/// Matches the variants of a result again, looser or tighter, without looking at the disk. Copies
+/// and old files stay as they are. False when the result can't do this: it needs a new scan.
+pub fn regroup(result: &mut ScanResult, looseness: u8, checks: presets::Checks) -> bool {
+    let Some(matched) = result.matched.as_mut() else {
+        return false;
+    };
+    let settings = &mut matched.settings;
+    settings.looseness = looseness;
+    settings.checks = checks;
+    let ids: HashSet<u32> = matched.files.iter().copied().collect();
+    let files = result.files.iter().filter(|f| ids.contains(&f.id));
+    let files: Vec<FileEntry> = files.cloned().collect();
+    let mut found = dupes::variants_of(&files, &settings.dupes(false));
+    found.retain(|g| settings.wants(g.kind));
+    let kept: HashSet<u32> = result
+        .files
+        .iter()
+        .filter(|f| f.kept)
+        .map(|f| f.id)
+        .collect();
+    // A group made only of kept files has nothing to decide.
+    found.retain(|g| !g.files.iter().all(|i| kept.contains(i)));
+    result.groups.retain(|g| g.kind == model::GroupKind::Copies);
+    result.groups.extend(found);
+    dupes::sort(&mut result.groups);
+    result.fill_keys();
+    true
 }
 
 /// A scanned folder that can't be found now, and how many files of a result are in it.
@@ -169,6 +242,7 @@ pub fn mark_away(result: &mut ScanResult) -> Vec<AwayFolder> {
         .map(|f| std::path::Path::new(f).is_dir())
         .collect();
     let mut count = vec![0; there.len()];
+    let shown = result.shown();
     for f in &mut result.files {
         f.away = false;
         if there.iter().all(|t| *t) {
@@ -186,7 +260,7 @@ pub fn mark_away(result: &mut ScanResult) -> Vec<AwayFolder> {
         }
         if let Some(i) = home.filter(|&i| !there[i]) {
             f.away = true;
-            count[i] += 1;
+            count[i] += usize::from(shown.contains(&f.id));
         }
     }
     let folders = result.folders.iter().zip(count);
@@ -200,7 +274,7 @@ pub fn mark_away(result: &mut ScanResult) -> Vec<AwayFolder> {
 }
 
 /// Looks at the files of a saved result on disk and drops every one that is gone or no longer
-/// has the size and modified time the scan saw. Returns how many files were dropped. Files that
+/// has the size and modified time the scan saw. Returns how many shown files were dropped. Files that
 /// are `away` are left as they are, so mark those first.
 pub fn recheck(result: &mut ScanResult) -> usize {
     let gone: HashSet<u32> = result
@@ -213,8 +287,9 @@ pub fn recheck(result: &mut ScanResult) -> usize {
         })
         .map(|f| f.id)
         .collect();
+    let dropped = gone.intersection(&result.shown()).count();
     result.remove_files(&gone);
-    gone.len()
+    dropped
 }
 
 #[cfg(test)]
@@ -340,6 +415,129 @@ mod tests {
         std::fs::remove_dir_all(&usb).unwrap();
         assert!(mark_away(&mut r).is_empty());
         assert_eq!(recheck(&mut r), 1);
+    }
+
+    #[test]
+    fn the_slider_matches_again_without_a_scan() {
+        let d = tempfile::tempdir().unwrap();
+        for (n, c) in [
+            ("vlc-3.0.9-setup.exe", "old"),
+            ("vlc-3.0.20-setup.exe", "newer"),
+            ("holiday italy.pdf", "one content"),
+            ("holiday itlay.pdf", "two content"),
+            ("Offer kitchen red.pdf", "a"),
+            ("Offer kitchen blue.pdf", "a much longer text"),
+            ("same.zip", "copy"),
+            ("other.zip", "copy"),
+            ("alone.txt", "nothing like it"),
+        ] {
+            std::fs::write(d.path().join(n), c).unwrap();
+        }
+        let names = |r: &ScanResult| -> Vec<Vec<String>> {
+            let name = |i: &u32| r.files.iter().find(|f| f.id == *i).unwrap().name.clone();
+            r.groups
+                .iter()
+                .map(|g| g.files.iter().map(name).collect())
+                .collect()
+        };
+        let mut req = request(d.path(), true, true);
+        req.settings.looseness = 1;
+        let mut r = go(&req);
+        assert_eq!(r.groups.len(), 2, "{:?}", names(&r));
+        let all = presets::Checks::default();
+        for (step, groups) in [(1, 2), (2, 2), (3, 3), (4, 3), (5, 4), (1, 2)] {
+            // Saved and opened again in between, as the app does.
+            r = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+            assert!(regroup(&mut r, step, all));
+            assert_eq!(r.groups.len(), groups, "step {step}: {:?}", names(&r));
+            // A new scan at that step says the same.
+            req.settings.looseness = step;
+            assert_eq!(names(&go(&req)), names(&r), "step {step}");
+        }
+        // A file nothing is like is not kept, one that only the slider brings in is.
+        req.find_old = false;
+        req.settings.looseness = 1;
+        let mut r = go(&req);
+        assert_eq!((r.shown().len(), r.files.len()), (4, 8));
+        // What goes outside the shown groups is not reported as gone.
+        std::fs::remove_file(d.path().join("Offer kitchen red.pdf")).unwrap();
+        assert_eq!(recheck(&mut r), 0);
+        assert!(regroup(&mut r, 5, all));
+        assert_eq!(r.groups.len(), 3);
+
+        // Each check can be off on its own; copies stay whatever is off.
+        let count = |r: &mut ScanResult, checks| {
+            assert!(regroup(r, 3, checks));
+            r.groups.len()
+        };
+        assert_eq!(count(&mut r, all), 3);
+        assert_eq!(count(&mut r, presets::Checks { name: false, ..all }), 2);
+        assert_eq!(
+            count(
+                &mut r,
+                presets::Checks {
+                    version: false,
+                    ..all
+                }
+            ),
+            2
+        );
+        assert_eq!(count(&mut r, presets::Checks { size: false, ..all }), 2);
+
+        // Easy never looked for variants, so it can't bring them in.
+        req.settings.compare = presets::Compare::Easy;
+        assert!(!regroup(&mut go(&req), 5, all));
+    }
+
+    #[test]
+    fn looking_for_old_files_does_not_change_the_groups() {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["budget report.pdf", "budget annual report.pdf"] {
+            for dir in ["a", "b"] {
+                std::fs::create_dir_all(d.path().join(dir)).unwrap();
+                std::fs::write(d.path().join(dir).join(n), n.repeat(40)).unwrap();
+            }
+        }
+        for c in 'a'..='n' {
+            let n = format!("budget m{c}.pdf");
+            std::fs::write(d.path().join(&n), &n).unwrap();
+        }
+        let mut with = request(d.path(), true, true);
+        let mut without = request(d.path(), false, true);
+        for step in 1..=5 {
+            with.settings.looseness = step;
+            without.settings.looseness = step;
+            let keys =
+                |r: ScanResult| -> Vec<String> { r.groups.into_iter().map(|g| g.key).collect() };
+            assert_eq!(keys(go(&with)), keys(go(&without)), "step {step}");
+        }
+    }
+
+    #[test]
+    fn a_newer_version_is_not_guessed_from_loose_names() {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["Offer tool red 1.0.exe", "Offer tool blue 2.0.exe"] {
+            std::fs::write(d.path().join(n), n).unwrap();
+        }
+        let mut req = request(d.path(), true, true);
+        req.settings.checks.version = false;
+        let replaced = |r: &ScanResult| {
+            let all = r.old.iter().flat_map(|o| &o.signals);
+            all.filter(|s| matches!(s, model::Signal::Superseded { .. }))
+                .count()
+        };
+        assert_eq!(replaced(&go(&req)), 0);
+        // With the check for versions off, a real older version is still an old file.
+        for n in ["vlc-3.0.9.exe", "vlc-3.0.20.exe"] {
+            std::fs::write(d.path().join(n), n).unwrap();
+        }
+        let r = go(&req);
+        assert_eq!((replaced(&r), r.groups.len()), (1, 0));
+        // Also where there are no groups of variants at all.
+        req.settings.compare = presets::Compare::Easy;
+        assert_eq!(replaced(&go(&req)), 1);
+        req.find_dupes = false;
+        assert_eq!(replaced(&go(&req)), 1);
     }
 
     #[test]
