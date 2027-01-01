@@ -9,8 +9,8 @@ mod installed;
 
 use db::{Db, Job, JobCounts, JobFolder, JobState, UserPreset};
 use serde::Serialize;
-use sift_core::model::ScanResult;
-use sift_core::presets::{Preset, PresetValues};
+use sift_core::model::{Group, ScanResult};
+use sift_core::presets::{Checks, Preset, PresetValues};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -196,8 +196,11 @@ fn prune_state(state: &mut JobState, r: &ScanResult) {
     ] {
         list.retain(live);
     }
-    state.reviewed.retain(|k| keys.contains(k.as_str()));
-    state.ignored.retain(|k| keys.contains(k.as_str()));
+    // With the slider a group can be out of sight now and back later.
+    if r.matched.is_none() {
+        state.reviewed.retain(|k| keys.contains(k.as_str()));
+        state.ignored.retain(|k| keys.contains(k.as_str()));
+    }
 }
 
 /// Opens a job's saved result: the files are looked at on disk and what is gone or changed is
@@ -276,6 +279,42 @@ fn job_picks(app: State<App>, id: i64) -> Res<Vec<Option<u32>>> {
         .get(&id)
         .map(|r| sift_core::keep::folder_picks(r, &order_of(&job)))
         .unwrap_or_default())
+}
+
+/// The slider and the checks on the results: matches the variants again without a scan, and keeps
+/// the setting with the job. Gives the new groups. The marks on files and groups stay as saved.
+#[tauri::command]
+async fn job_match(
+    handle: tauri::AppHandle,
+    id: i64,
+    looseness: u8,
+    checks: Checks,
+) -> Res<Vec<Group>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        if app.running.lock().unwrap().contains_key(&id) {
+            return Err("This job is scanning. Wait until it is done.".into());
+        }
+        let mut job = {
+            let db = app.db.lock().unwrap();
+            db.job(id).map_err(err)?.ok_or("That job is gone.")?
+        };
+        let mut results = app.results.lock().unwrap();
+        let r = results.get_mut(&id).ok_or("Scan or open this job first.")?;
+        if !sift_core::regroup(r, looseness, checks) {
+            return Err("These results can't be matched again. Scan with Advanced first.".into());
+        }
+        sift_core::keep::apply_folder_picks(r, &order_of(&job));
+        job.settings.looseness = looseness;
+        job.settings.checks = checks;
+        let db = app.db.lock().unwrap();
+        db.save_job(&job).map_err(err)?;
+        let state = db.job_result(id).map(|(_, s)| s).unwrap_or_default();
+        save_result(&db, id, r, &state);
+        Ok(r.groups.clone())
+    })
+    .await
+    .map_err(err)?
 }
 
 // ----- Presets -----
@@ -899,6 +938,7 @@ fn main() {
             job_open,
             job_state_save,
             job_picks,
+            job_match,
             preset_save,
             preset_rename,
             preset_delete,

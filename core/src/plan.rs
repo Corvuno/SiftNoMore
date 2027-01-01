@@ -613,6 +613,7 @@ mod tests {
             origin_detail: None,
             kept: false,
             away: false,
+            md5: None,
         }
     }
 

@@ -48,6 +48,31 @@ pub enum Compare {
     Advanced,
 }
 
+/// What may tie variants together, each on or off. All on is how a job starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Checks {
+    /// Names that are only alike. Off leaves the same name and the same thing.
+    pub name: bool,
+    /// Other versions of one thing.
+    pub version: bool,
+    /// A like size, as support for a name that says little.
+    pub size: bool,
+    /// The same download site, as the same kind of support.
+    pub site: bool,
+}
+
+impl Default for Checks {
+    fn default() -> Self {
+        Checks {
+            name: true,
+            version: true,
+            size: true,
+            site: true,
+        }
+    }
+}
+
 /// Every setting of a job. Sizes are bytes, dates seconds since 1970.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -60,6 +85,7 @@ pub struct JobSettings {
     pub max_size: u64,
     /// How freely variants are matched: 1 is tightest, 5 loosest. See `dupes`.
     pub looseness: u8,
+    pub checks: Checks,
     pub date_by: DateBy,
     pub date_from: Option<i64>,
     pub date_to: Option<i64>,
@@ -78,6 +104,7 @@ impl Default for JobSettings {
             min_size: 1024,
             max_size: 0,
             looseness: 3,
+            checks: Checks::default(),
             date_by: DateBy::Modified,
             date_from: None,
             date_to: None,
@@ -119,7 +146,7 @@ impl JobSettings {
         };
         DupeSettings {
             min_size: self.min_size,
-            alike: if self.wants(GroupKind::SimilarName) {
+            alike: if self.checks.name && self.wants(GroupKind::SimilarName) {
                 alike
             } else {
                 Alike::Off
@@ -127,6 +154,7 @@ impl JobSettings {
             strong_only: self.looseness <= 1,
             read_content: content,
             variants: true,
+            checks: self.checks,
         }
     }
 
