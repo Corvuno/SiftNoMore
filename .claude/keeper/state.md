@@ -30,6 +30,9 @@ The overview every conversation starts from. One screen; what is no longer true 
 
 ## Open questions
 
+- The layout on DupeNoMore's base is drawn, not built. Until it is agreed, `settled.md` under
+  "Layout" says what the app has now. Open in it: whether several jobs need tabs, or a list to
+  pick a scan from is enough, and whether the one list of everything that goes is missed.
 - Do the layout and the slider defaults hold up in use? They are starting points.
 
 ## Noticed, not yet raised or settled

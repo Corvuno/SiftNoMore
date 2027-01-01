@@ -27,10 +27,12 @@ rewritten in place. What is built but unproven in use is listed at the end.
   welcome. The interface stays clean and non-intrusive.
 - Every option that can be a slider is a slider.
 
-## What comes from the older tool
+## What comes from DupeNoMore
 
-- Only functions, options and logic from DupeNoMore. Its look, feel, layout and UI are never copied,
-  and it is not opened during design or build.
+- Its interface is the base for the layout, because it has proven useful: what works there is learned
+  from, and its picture areas become lists of files. Its functions, options and logic are taken
+  where they help with files.
+- The app has a light and a dark look.
 - Taken as ideas: accept exact duplicates in one click; auto-select keep largest, newest or
   shortest-named; path wildcards; an ignore list; a dry run; an undo log; name search; size and type
   filters; Shift-click multi-select; and all its actions on files, because they work well there.
@@ -104,7 +106,7 @@ clicks and works in bulk.
 
 ## Acting
 
-- One action per level, as in the older tool: the same file, variants, old downloads. Two levels
+- One action per level, as in DupeNoMore: the same file, variants, old downloads. Two levels
   together never remove both copies of a file one of them keeps.
 - Removed or kept files can be moved to a folder. A kept file can be renamed to its clean name.
 - Filters and the dry run sit in a top bar.

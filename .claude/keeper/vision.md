@@ -23,8 +23,8 @@ to the public.
   Bin. Duplicates are the delicate part; temp files are easier.
 - Every option that can be a slider is a slider.
 - It copes with very large numbers of files.
-- Its look is its own, designed fresh. The older tool's functions are inspiration; its look,
-  feel and layout are not (see `CLAUDE.md`).
+- Its layout builds on its sister app for pictures, DupeNoMore, with lists of files where that
+  shows pictures (see `CLAUDE.md`).
 
 ## Where it is heading
 

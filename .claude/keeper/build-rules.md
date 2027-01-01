@@ -28,7 +28,7 @@
   No `remove_file` anywhere else, and nothing is ever overwritten: a taken name gets " (2)".
 - Nothing runs unless the user presses something: no tray, no autostart, no timers, no
   background service. A scan runs only while the window is open.
-- SpaceWastNoMore's look is its own: design from the product's own pieces, never from the older tool.
+- The layout builds on DupeNoMore's, with lists of files where that shows pictures (`settled.md`).
 
 ## Checks
 
