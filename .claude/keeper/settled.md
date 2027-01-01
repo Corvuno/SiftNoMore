@@ -86,7 +86,11 @@ variants at every step; "variants" marks a group as known until a new file or a 
 It goes by what is in the files, so it holds after a move or a new name, and in every job. Files not
 read before are read in full once, when they are marked. The last thing said counts.
 
-**New files** are those the job's scan before this one did not see, or that changed since.
+**New files** are those the job's scan before this one did not see, or that changed since. What the app itself
+moved or renamed is not new.
+
+**Better names** are only offered for identical files: a file that stays under a code, a number or a
+name like "download" can take the name of a copy that goes, after the user approves it.
 
 One slider, "How loosely to match" (Tightest to Loosest), sets how freely Advanced matches. Each
 step finds what the tighter one finds and more. Numbered and dated series (chapters, episodes,

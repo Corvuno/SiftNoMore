@@ -732,6 +732,22 @@ impl Db {
         Ok(())
     }
 
+    /// Files SpaceWastNoMore itself moved or renamed are not new to any job.
+    pub fn add_seen(&self, keys: &[u64]) -> rusqlite::Result<()> {
+        let mut st = self.conn.prepare("SELECT job_id FROM seen")?;
+        let jobs: Vec<i64> = st
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in jobs {
+            let mut seen = self.seen(id)?.unwrap_or_default();
+            seen.extend(keys);
+            seen.sort_unstable();
+            seen.dedup();
+            self.save_seen(id, &seen)?;
+        }
+        Ok(())
+    }
+
     pub fn hash_cache(&self) -> rusqlite::Result<HashCache> {
         let mut st = self
             .conn
@@ -1024,6 +1040,8 @@ mod tests {
         assert_eq!(db.seen(id).unwrap(), None);
         db.save_seen(id, &[3, u64::MAX]).unwrap();
         assert_eq!(db.seen(id).unwrap(), Some(vec![3, u64::MAX]));
+        db.add_seen(&[5, 3]).unwrap();
+        assert_eq!(db.seen(id).unwrap(), Some(vec![3, 5, u64::MAX]));
         db.delete_job(id).unwrap();
         assert_eq!(db.seen(id).unwrap(), None);
         let _ = std::fs::remove_file(&p);

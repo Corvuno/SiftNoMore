@@ -73,7 +73,12 @@ impl Marks {
         }
         let mut parts: Vec<Vec<u32>> = Vec::new();
         for i in group {
-            let apart = |&j: &u32| self.between(marks(i), marks(j)) == Some(Relation::Unrelated);
+            let content = |i: u32| (files[i as usize].size, &files[i as usize].md5);
+            // A mark is about different contents: copies of one stay together.
+            let apart = |&j: &u32| {
+                content(i) != content(j)
+                    && self.between(marks(i), marks(j)) == Some(Relation::Unrelated)
+            };
             match parts.iter_mut().find(|p| !p.iter().any(apart)) {
                 Some(p) => p.push(i),
                 None => parts.push(vec![i]),

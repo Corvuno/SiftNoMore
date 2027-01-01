@@ -542,60 +542,101 @@ pub fn version_text(v: &[u64]) -> String {
         .join(".")
 }
 
-/// Words a program or camera gives a file when it has no name for it.
+/// Words a program, a phone or Windows gives a file when it has no name for it.
 const NO_NAME: &[&str] = &[
-    "download",
+    "afbeelding",
+    "archief",
+    "archive",
+    "attachment",
+    "bestand",
+    "bijlage",
+    "bitmap",
+    "book",
+    "clip",
+    "copy",
+    "doc",
     "document",
+    "download",
+    "dsc",
+    "dscn",
+    "excel",
     "file",
-    "untitled",
-    "unnamed",
+    "foto",
     "image",
     "img",
-    "scan",
-    "photo",
-    "foto",
-    "picture",
-    "new",
+    "kopie",
+    "map",
+    "microsoft",
+    "mov",
     "naamloos",
-    "bestand",
-    "afbeelding",
-    "attachment",
-    "bijlage",
-    "tmp",
+    "new",
+    "nieuw",
+    "nieuwe",
+    "photo",
+    "picture",
+    "powerpoint",
+    "presentatie",
+    "presentation",
+    "pxl",
+    "scan",
+    "schermafbeelding",
+    "schermopname",
+    "screenshot",
+    "tekst",
+    "tekstdocument",
     "temp",
+    "text",
+    "tmp",
+    "unnamed",
+    "untitled",
+    "vid",
+    "video",
+    "werkblad",
+    "word",
+    "worksheet",
 ];
 
-/// Whether a file name tells nothing about the file: a code, a number, "download (3)". A date
-/// does tell something.
+/// Whether a file name tells nothing about the file: a code, a number, "download (3)". A date or
+/// a year does tell something.
 pub fn says_little(name: &str) -> bool {
     let stem = split_ext(name).0.to_lowercase();
-    let (base, _) = strip_copy_marks(&stem);
-    let solid: String = base.chars().filter(|c| c.is_alphanumeric()).collect();
-    let digits = solid.chars().filter(char::is_ascii_digit).count();
-    let total = solid.chars().count();
-    if digits == total {
-        let part = |r: std::ops::Range<usize>| solid.get(r).and_then(|s| s.parse::<u32>().ok());
-        let date = matches!(part(0..4), Some(1900..=2099))
-            && matches!(part(4..6), Some(1..=12))
-            && matches!(part(6..8), Some(1..=31));
-        return !date;
-    }
-    let code = total >= 6 && digits > 0 && solid.chars().all(|c| c.is_ascii_hexdigit());
-    // Letters and digits that keep taking turns in one long word.
-    let word = |w: &str| {
-        let kinds: Vec<bool> = w.chars().map(|c| c.is_ascii_digit()).collect();
-        kinds.len() >= 10 && kinds.windows(2).filter(|k| k[0] != k[1]).count() >= 4
-    };
-    let words: Vec<&str> = base
+    let number = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_digit());
+    let words: Vec<&str> = stem
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .collect();
-    let nothing = |w: &&str| {
-        NO_NAME.contains(&w.trim_end_matches(|c: char| c.is_ascii_digit())) || {
-            w.chars().all(|c| c.is_ascii_digit())
-        }
+    let between = |w: &str, r: std::ops::Range<usize>, low: u32, high: u32| {
+        let n = w.get(r).and_then(|s| s.parse::<u32>().ok());
+        n.is_some_and(|n| (low..=high).contains(&n))
     };
-    code || words.iter().all(|w| word(w)) || words.iter().all(nothing)
+    let dated = |w: &&str| {
+        number(w)
+            && match w.len() {
+                4 => between(w, 0..4, 1980, 2039),
+                8 | 14 => {
+                    between(w, 0..4, 1980, 2039) && between(w, 4..6, 1, 12)
+                        || between(w, 4..8, 1980, 2039) && between(w, 2..4, 1, 12)
+                }
+                _ => false,
+            }
+    };
+    let hex = |w: &&str| w.chars().all(|c| c.is_ascii_hexdigit());
+    let lengths: Vec<usize> = words.iter().map(|w| w.len()).collect();
+    if lengths == [8, 4, 4, 4, 12] && words.iter().all(|w| hex(&w)) {
+        return true;
+    }
+    if words.iter().any(|w| dated(&w)) {
+        return false;
+    }
+    // Letters and digits that keep taking turns in one word: "a8f3e2", "xk3f9qz81lmp".
+    let code = |w: &&str| {
+        let kinds: Vec<bool> = w.chars().map(|c| c.is_ascii_digit()).collect();
+        let turns = kinds.windows(2).filter(|k| k[0] != k[1]).count();
+        hex(w) && w.len() >= 6 && turns >= 2 || w.len() >= 10 && turns >= 4
+    };
+    let nothing =
+        |w: &&str| number(w) || NO_NAME.contains(&w.trim_end_matches(|c: char| c.is_ascii_digit()));
+    words.iter().all(|w| code(w) || nothing(w))
 }
 
 #[cfg(test)]
@@ -612,6 +653,13 @@ mod tests {
             "Untitled.docx",
             "IMG_2041.jpg",
             "xk3f9qz81lmp.zip",
+            "New Text Document.txt",
+            "Nieuw tekstdocument.txt",
+            "Nieuw Microsoft Word Document.docx",
+            "DSC_0042.JPG",
+            "Screenshot (12).png",
+            "Doc1.docx",
+            "Map1.xlsx",
         ] {
             assert!(super::says_little(n), "{n}");
         }
@@ -621,6 +669,12 @@ mod tests {
             "2024-05-12.pdf",
             "vlc-3.0.20.exe",
             "facade.pdf",
+            "Feb 2024.pdf",
+            "dec2023.pdf",
+            "Deed 2023.pdf",
+            "12-05-2024.pdf",
+            "2024-05.pdf",
+            "Foto 2024-05-12.jpg",
             "Scan passport.pdf",
         ] {
             assert!(!super::says_little(n), "{n}");

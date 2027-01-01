@@ -45,9 +45,9 @@ pub enum Progress {
 }
 
 /// A short fingerprint of a file as a scan finds it: another place, name, size or date is another.
-fn seen_key(f: &FileEntry) -> u64 {
+pub fn seen_key(path: &str, size: u64, modified: i64) -> u64 {
     use md5::{Digest, Md5};
-    let text = format!("{}|{}|{}", scan::norm_path(&f.path), f.size, f.modified);
+    let text = format!("{}|{size}|{modified}", scan::norm_path(path));
     let d = Md5::digest(text.as_bytes());
     u64::from_le_bytes(d[..8].try_into().unwrap())
 }
@@ -68,7 +68,10 @@ pub fn run(
     for f in &mut files {
         f.kept = keep.contains(&scan::norm_path(&f.path));
     }
-    let keys: Vec<u64> = files.par_iter().map(seen_key).collect();
+    let keys: Vec<u64> = files
+        .par_iter()
+        .map(|f| seen_key(&f.path, f.size, f.modified))
+        .collect();
     if let Some(before) = &req.seen {
         for (f, k) in files.iter_mut().zip(&keys) {
             f.is_new = before.binary_search(k).is_err();
@@ -132,19 +135,10 @@ pub fn run(
     // one are read.
     let marks = marks::Marks::new(&req.marks);
     if can_regroup {
-        let read: Vec<(u32, Option<String>)> = groups
-            .iter()
-            .flat_map(|g| g.files.iter().copied())
-            .collect::<HashSet<u32>>()
-            .into_par_iter()
-            .filter(|&i| {
-                let f = &files[i as usize];
-                f.md5.is_none() && marks.may_have(f.size)
-            })
-            .map(|i| (i, dupes::fingerprint(&files[i as usize], cache, &hashing)))
-            .collect();
-        for (i, md5) in read {
-            files[i as usize].md5 = md5;
+        let ids: HashSet<u32> = groups.iter().flat_map(|g| g.files.clone()).collect();
+        let pool: Vec<&FileEntry> = ids.iter().map(|&i| &files[i as usize]).collect();
+        for (i, md5) in read_marked(&pool, &marks, cache, &hashing) {
+            files[i as usize].md5 = Some(md5);
         }
     }
     // Which installer is the newest goes by the job's own setting: the loosest also ties
@@ -237,6 +231,20 @@ pub fn run(
     }
     result.fill_keys();
     result
+}
+
+/// The fingerprints, by id, of the files that may be in a mark and were not read yet.
+pub fn read_marked(
+    files: &[&FileEntry],
+    marks: &marks::Marks,
+    cache: &dupes::HashCache,
+    h: &dupes::Hashing,
+) -> Vec<(u32, String)> {
+    files
+        .par_iter()
+        .filter(|f| f.md5.is_none() && !f.away && marks.may_have(f.size))
+        .filter_map(|f| Some((f.id, dupes::fingerprint(f, cache, h)?)))
+        .collect()
 }
 
 /// Matches the variants of a result again, looser or tighter, without looking at the disk. Copies
@@ -583,6 +591,17 @@ mod tests {
             let n = names(&r, &r.groups[0]);
             assert_eq!(n.len(), 2);
             assert!(!(n.contains(&all[0].into()) && n.contains(&"Thesis v4.docx".into())));
+            // A copy stays with its like: a mark is about different contents.
+            let copy = d.path().join("Thesis v1 (1).docx");
+            std::fs::copy(d.path().join(all[0]), &copy).unwrap();
+            let r = go(&req);
+            let has = |g: &&model::Group| g.kind != model::GroupKind::Copies;
+            let n = names(&r, r.groups.iter().find(has).unwrap());
+            assert_eq!(
+                n.contains(&all[0].into()),
+                n.contains(&"Thesis v1 (1).docx".into())
+            );
+            std::fs::remove_file(copy).unwrap();
         }
 
         // Known variants: said of the whole group, until another file joins it. The last mark wins.

@@ -231,8 +231,15 @@ async fn job_open(handle: tauri::AppHandle, id: i64) -> Res<String> {
             }
             away = sift_core::mark_away(r);
             dropped = sift_core::recheck(r);
+            let files = r.files.clone();
+            let read = read_marked(&app, &files)?;
+            set_prints(r, &files, &read);
             let db = app.db.lock().unwrap();
             mark_kept(&db, r);
+            if let Some(m) = r.matched.clone() {
+                // Something can have been said about its files in another job since.
+                sift_core::regroup(r, m.settings.looseness, m.settings.checks, &marks_of(&db)?);
+            }
             sift_core::keep::apply_folder_picks(r, &order_of(&job));
             prune_state(&mut state, r);
             if dropped > 0 {
@@ -288,6 +295,46 @@ fn marks_of(db: &Db) -> Res<Marks> {
     Ok(Marks::new(&marks))
 }
 
+/// Writes fingerprints down in a result, for the files that are still the ones that were read.
+fn set_prints(r: &mut ScanResult, files: &[FileEntry], read: &HashMap<u32, String>) {
+    let of: HashMap<u32, &FileEntry> = files.iter().map(|f| (f.id, f)).collect();
+    for f in &mut r.files {
+        let same = of
+            .get(&f.id)
+            .is_some_and(|o| (&o.path, o.size, o.modified) == (&f.path, f.size, f.modified));
+        if let Some(md5) = read.get(&f.id).filter(|_| same) {
+            f.md5 = Some(md5.clone());
+        }
+    }
+}
+
+/// Files of a saved result that may be marked since it was made are read, so that the marks hold
+/// there too. Nothing is locked while it reads.
+fn read_marked(app: &App, files: &[FileEntry]) -> Res<HashMap<u32, String>> {
+    let (marks, cache) = {
+        let db = app.db.lock().unwrap();
+        let marks = marks_of(&db)?;
+        if !files
+            .iter()
+            .any(|f| f.md5.is_none() && marks.may_have(f.size))
+        {
+            return Ok(HashMap::new());
+        }
+        (marks, db.hash_cache().map_err(err)?)
+    };
+    let fresh = Mutex::new(Vec::new());
+    let hashing = sift_core::dupes::Hashing {
+        cancel: &AtomicBool::new(false),
+        progress: &|_, _| {},
+        fresh: Some(&fresh),
+    };
+    let files: Vec<&FileEntry> = files.iter().collect();
+    let read = sift_core::read_marked(&files, &marks, &cache, &hashing);
+    let fresh = fresh.into_inner().unwrap();
+    app.db.lock().unwrap().upsert_hashes(&fresh).map_err(err)?;
+    Ok(read.into_iter().collect())
+}
+
 /// Matches the variants of a job's result again, without a scan, and saves it. The marks on files
 /// and groups stay as saved.
 fn match_again(
@@ -295,8 +342,15 @@ fn match_again(
     id: i64,
     change: impl FnOnce(&mut sift_core::presets::JobSettings),
 ) -> Res<Vec<Group>> {
+    let files = {
+        let results = app.results.lock().unwrap();
+        let r = results.get(&id).ok_or("Scan or open this job first.")?;
+        r.files.clone()
+    };
+    let read = read_marked(app, &files)?;
     let mut results = app.results.lock().unwrap();
     let r = results.get_mut(&id).ok_or("Scan or open this job first.")?;
+    set_prints(r, &files, &read);
     let db = app.db.lock().unwrap();
     let job = db.job(id).map_err(err)?.ok_or("That job is gone.")?;
     let Some(mut settings) = r.matched.as_ref().map(|m| m.settings.clone()) else {
@@ -398,16 +452,14 @@ async fn mark_files(
         if contents.len() < 2 {
             return Err("Choose at least two files that differ.".into());
         }
-        let known: HashMap<u32, Option<String>> =
-            chosen.iter().map(|f| (f.id, f.md5.clone())).collect();
+        let known: HashMap<u32, String> = chosen
+            .iter()
+            .filter_map(|f| Some((f.id, f.md5.clone()?)))
+            .collect();
         {
             let mut results = app.results.lock().unwrap();
             let r = results.get_mut(&id).ok_or("Scan or open this job first.")?;
-            for f in &mut r.files {
-                if let Some(md5) = known.get(&f.id) {
-                    f.md5 = md5.clone();
-                }
-            }
+            set_prints(r, &chosen, &known);
             let mut db = app.db.lock().unwrap();
             db.upsert_hashes(&fresh.into_inner().unwrap())
                 .map_err(err)?;
@@ -809,6 +861,7 @@ async fn act(
         let mut touched: HashSet<u32> = HashSet::new();
         let mut broken: HashSet<u32> = HashSet::new();
         let mut changed: HashSet<u32> = HashSet::new();
+        let mut ours: Vec<u64> = Vec::new();
         for op in &plan.ops {
             if broken.contains(&op.id) {
                 continue;
@@ -877,6 +930,11 @@ async fn act(
             match done {
                 Ok(()) => {
                     changed.insert(op.id);
+                    if let Some(to) = &logged_to {
+                        if let Some((_, size, modified)) = seen.get(&op.id) {
+                            ours.push(sift_core::seen_key(to, *size, *modified));
+                        }
+                    }
                     let kind = match op.kind {
                         OpKind::Recycle => {
                             out.recycled += 1;
@@ -911,6 +969,9 @@ async fn act(
                 }
                 Err(e) => fail(&mut out, &mut broken, e),
             }
+        }
+        if !ours.is_empty() {
+            let _ = app.db.lock().unwrap().add_seen(&ours);
         }
         // Take what moved away or changed its name out of every remembered result too: it is no
         // longer where the scan saw it.

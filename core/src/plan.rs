@@ -545,12 +545,15 @@ pub fn build(result: &ScanResult, req: &ActRequest, exists: &dyn Fn(&str) -> boo
     }
 
     // Names of the files that go, for each group of identical ones.
+    // A bare number at the end stays: in "Rekening week 12" it is no copy mark.
     let mut freed: HashMap<usize, Vec<String>> = HashMap::new();
     for &(id, _, gi) in &goes {
         let name = &by_id[&id].name;
         if let Some(gi) = gi.filter(|&i| acted[i].kind == GroupKind::Copies) {
             if !names::says_little(name) {
-                let clean = names::clean_name(name).unwrap_or_else(|| name.clone());
+                let marked = names::parse(name).mark == names::CopyMark::Strong;
+                let clean = names::clean_name(name).filter(|_| marked);
+                let clean = clean.unwrap_or_else(|| name.clone());
                 let all = freed.entry(gi).or_default();
                 if !all.contains(&clean) {
                     all.push(clean);
@@ -587,17 +590,18 @@ pub fn build(result: &ScanResult, req: &ActRequest, exists: &dyn Fn(&str) -> boo
             item.moved_to = Some(path.clone());
             here = path;
         }
-        let better = freed.get(&gi).filter(|_| names::says_little(&f.name));
-        if let Some(names) = better {
+        let mut better = freed.get(&gi).cloned().unwrap_or_default();
+        better.retain(|n| names::split_ext(n).1 == f.ext && names::says_little(&f.name));
+        if !better.is_empty() {
             plan.better.push(Better {
                 id,
                 path: f.path.clone(),
-                names: names.clone(),
+                names: better.clone(),
             });
         }
         // Only a name that was offered, so that what is renamed is what was shown.
         let chosen = req.better_names.get(&id);
-        let chosen = chosen.filter(|n| better.is_some_and(|b| b.contains(n)));
+        let chosen = chosen.filter(|n| better.contains(n));
         if req.rename_kept || chosen.is_some() {
             let (dir, name) = split_path(&here);
             if let Some(clean) = chosen.cloned().or_else(|| names::clean_name(name)) {
