@@ -11,7 +11,7 @@ checks; `build-rules.md` says how its code is written.
   a bigger one. Say in a line where a new item went and why. Search before adding.
 - Before an item goes to `Next`, look at what uses the parts it changes and write on the item what
   could break or get lost and which open wishes it clashes with. A clash goes to the user.
-- An item starts only when its files are named exactly and none is shared with an item in
+- An item starts only when the item it waits for is closed, its files are named exactly and none is shared with an item in
   `Building now`; at most three at once. Starting: pull the main branch, mark it `Building now`
   with a comment holding the session link, and take along `Next` items on the same files.
 - Once taken, nothing is asked again; when its checks pass it lands. A real question about what

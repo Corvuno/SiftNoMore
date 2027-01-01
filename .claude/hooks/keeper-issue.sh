@@ -51,9 +51,9 @@ fi
 cat >&2 <<MSG
 $WHY
 Write $NOTE with three lines, then go on:
-issue: as who, wanting what, so they can do what, and where it gets stuck now
+issue: as who, wanting what, so they can do what, and what stands in the way now, when something does
 solution: what the proposal they agreed to changes, how that gets them there, and what stays as it is
 yes: their answer to that proposal, copied word for word
-The wish they came with is not a yes, nor is a "." or a question. If you can't fill in the issue, you don't know yet what they are after: ask them. If you can, but they haven't seen the proposal, show them that and wait. Start the first line with "issue: fault:" for a clear bug, "issue: item:" and its number for a backlog item agreed earlier, "issue: override:" when they overruled you, "issue: sketch:" and the idea it carries for something to look at together, apart from the product; the yes line then says why none is needed or where it was given.
+The wish they came with is not a yes, nor is a "." or a question. If you can't fill in the issue, you don't know yet what they are after: ask them. If you can, but they haven't seen the proposal, show them that and wait. Start the first line with "issue: fault:" for a clear bug (you see the same fault they see, and there is one right outcome), "issue: item:" and its number for a backlog item agreed earlier, "issue: override:" when they overruled you, "issue: sketch:" and the idea it carries for something to look at together, apart from the product; the yes line then says why none is needed or where it was given.
 MSG
 exit 2

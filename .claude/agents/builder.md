@@ -14,7 +14,8 @@ of job. Then ask yourself: would this get them there? If one is missing, if the 
 else (the wish itself, a ".", a question, "not asked yet"), or if you can't see how the solution makes
 the end of that story possible, make nothing and hand it back saying why. You
 come to it fresh, so you are the one who can see that. A fault (something broken with one right
-outcome) needs no yes.
+outcome) needs no yes; when you can't find the one described, or more than one thing fits it, hand
+it back with what you do see.
 
 Read first: the product's `CLAUDE.md`, `.claude/keeper/build-rules.md`, and the notes
 `.claude/keeper/project.md` names for the area you work in.

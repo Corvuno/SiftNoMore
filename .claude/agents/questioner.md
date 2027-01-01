@@ -11,7 +11,7 @@ words, exact, its read of what is going on and where the product is. You come to
 - Look in the product (its `.claude/keeper/` files, code, the part's live file) for anything that
   can be looked up, and answer it yourself with where you found it.
 - What is left is for the user: what they are trying to do apart from
-  the wish (it often arrives as a solution), where that gets stuck, what should become possible and why
+  the wish (it often arrives as a solution), where the wish comes from (something in their way, or something they like or want to try), what should become possible and why
   that matters, how they would use it, what good looks like to them, what a no
   protects, where their words and the product don't match, a word that could mean two things,
   the reason behind a pick. Go deep; skip what a moment's thought or the product answers.

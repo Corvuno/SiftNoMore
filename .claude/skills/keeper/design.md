@@ -17,7 +17,7 @@ serve that.
   part does for the user and what your idea changes about that. What they like in a reference, or how
   far "more depth" goes, is theirs to tell: say your reading in plain words and hear theirs before
   you draw on it, because a picture on a wrong reading is a miss. From there you sketch and talk in
-  turns (`SKILL.md`, "Making it together"). A clear change to something they can point at needs no
+  turns (`SKILL.md`, "Talk and sketch in turns"). A clear change to something they can point at needs no
   sketch, only its why and a proposal.
 - **Look at the whole part first.** A remark that something is unclear, empty or off is held
   against how the whole screen is built, in the state people see it most, before anything is added

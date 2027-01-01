@@ -83,7 +83,8 @@ skill pulls against what the user settled, the user wins, and you say where.
   about, plain in the rest, and as real as the brief asks, from a rough drawing to something to try. It
   takes the sketch before it further. Say what is weak in it and try something better before it goes
   back, and hand over what you dropped with the reason. When all you have is a miss, say so.
-- **A fault** changes only that, done well as part of the whole.
+- **A fault** changes only that, done well as part of the whole. When you can't see the one
+  described, or more than one thing fits it, hand it back with what you do see.
 - **A critique** comes fresh to work you didn't make. Look at the picture before the brief and write
   down what it is at a glance, also when that is a creature or a vehicle. Then say whether it gets
   the user where the proposal says, hold it against the
