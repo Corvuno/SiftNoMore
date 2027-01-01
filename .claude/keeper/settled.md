@@ -1,23 +1,25 @@
-# What is settled about Sift
+# What is settled about SpaceWastNoMore
 
-What Sift is and does, by topic, with the reason where there is one. A decision that changes is
+What SpaceWastNoMore is and does, by topic, with the reason where there is one. A decision that changes is
 rewritten in place. What is built but unproven in use is listed at the end.
 
 ## Use and trust
 
 - An occasional run, started by hand and on purpose. No nags, no background process, no autorun, no
   scheduler.
-- Sift shows, the person using it decides everything. Duplicates are the delicate part; temp files
+- SpaceWastNoMore shows, the person using it decides everything. Duplicates are the delicate part; temp files
   are easier.
 - Removal goes to the Recycle Bin by default. Permanent delete is a deliberate choice and always
   asks once more, because it can't be undone.
-- Sift remembers the keep-list, the scan history, a log of what was removed, and the choices per
+- SpaceWastNoMore remembers the keep-list, the scan history, a log of what was removed, and the choices per
   folder. It copes with very many files.
 
 ## Shape
 
-- One desktop app with a window that saves its state. The app is called Sift, the repository
-  SiftNoMore.
+- One desktop app with a window that saves its state. The app is called SpaceWastNoMore,
+  the repository SiftNoMore. It was called Sift before. The identifier `nl.corvuno.sift`, `sift.db`
+  and the `sift.cols.` keys keep that name, because saved jobs, results and column widths are found
+  by them. The installer removes an installed Sift (`app/nsis-hooks.nsh`).
 - Built with Rust, Tauri and SQLite.
 - Order of the work: old downloads and duplicates together, because they go hand in hand; then
   Windows cleaning, which is separate from the jobs.
@@ -51,7 +53,7 @@ then scan, then results, and back up to change the settings when the results are
   presets people save themselves. A new job starts on thorough clean, so a first scan shows what
   there is.
 - **Results are always saved**, with what was selected and reviewed. Files removed since are gone
-  from them on return. Sift reopens with the last job.
+  from them on return. SpaceWastNoMore reopens with the last job.
 - **Program folders are not skipped** by default; the Folder filter and the skip list cover them.
 
 ## What counts as old
@@ -84,7 +86,7 @@ be spotted.
 
 ## Results: finding, selecting, bulk
 
-Most of the time in Sift goes into going through the results, so finding and choosing takes few
+Most of the time in SpaceWastNoMore goes into going through the results, so finding and choosing takes few
 clicks and works in bulk.
 
 - **Table:** wide, a row per file, grouped: name, folder, size, dates, type, origin and reason.
@@ -94,7 +96,7 @@ clicks and works in bulk.
 - **Only what is visible is touched.** Files hidden by a filter are never selected or changed by a
   selection action, because nobody has seen them.
 - **Keep rules for every group in one click:** a chain in a set order (folder order first, then
-  "remove from here first" folders, no copy mark, Sift's pick, newest and so on), and single rules
+  "remove from here first" folders, no copy mark, the suggested file, newest and so on), and single rules
   for newest, oldest, largest, smallest, shortest name and shortest path.
 - **More selecting:** protect by path pattern; invert; only selected, undecided or with a selection;
   hide a group as "not duplicates" (remembered); sort groups; old downloads grouped by folder,

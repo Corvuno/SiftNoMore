@@ -1,4 +1,4 @@
-# Sift
+# SpaceWastNoMore
 
 A Windows app for PCs that have been used for years. It goes through the folders you point it
 at, finds what has piled up (old downloads, installers, archives, double downloads, duplicates)

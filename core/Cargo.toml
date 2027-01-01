@@ -2,7 +2,7 @@
 name = "sift-core"
 version.workspace = true
 edition.workspace = true
-description = "Sift's scanning and matching: what is old, what is a duplicate."
+description = "SpaceWastNoMore's scanning and matching: what is old, what is a duplicate."
 
 [dependencies]
 walkdir = "2"

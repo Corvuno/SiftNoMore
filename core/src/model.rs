@@ -1,4 +1,4 @@
-//! What a scan finds and what Sift shows: files, their kind, why a file looks old, and groups of
+//! What a scan finds and what SpaceWastNoMore shows: files, their kind, why a file looks old, and groups of
 //! duplicates. These are sent to the window as they are, so names are what the window reads.
 
 use serde::{Deserialize, Serialize};
@@ -128,7 +128,7 @@ pub enum Why {
 pub struct Group {
     pub kind: GroupKind,
     pub files: Vec<u32>,
-    /// The file Sift would keep if asked to choose (newest version, or the one without a copy
+    /// The file SpaceWastNoMore would keep if asked to choose (newest version, or the one without a copy
     /// mark, or the oldest original). Just a suggestion; nothing is selected by it.
     pub suggested: u32,
     /// A short word for what ties the group: the shared name or product.

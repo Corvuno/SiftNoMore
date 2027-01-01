@@ -1,4 +1,4 @@
-// Sift's window. Plain JavaScript, no framework: one state object, pages drawn from it, long
+// SpaceWastNoMore's window. Plain JavaScript, no framework: one state object, pages drawn from it, long
 // lists drawn only where they are visible so tens of thousands of files stay smooth.
 //
 // The window is a row of job tabs, a row of steps (Set up, Results, Act) and the step itself.
@@ -1172,7 +1172,7 @@ const CHAIN_RULES = {
   folderOrder: { label: 'In the folder higher in this job’s list (identical copies only)', score: (f, g) => (g.folderPick === f.id ? 1 : 0) },
   notRemoveFirst: { label: 'Not in a “remove from here first” folder', score: (f) => (pref('removeFirst', []).some((p) => inFolder(f, p)) ? 0 : 1) },
   nomark: { label: 'No copy mark in the name, like (1) or - Copy', score: (f) => (hasCopyMark(f.name) ? 0 : 1) },
-  suggested: { label: 'Sift’s pick', score: (f, g) => (f.id === g.suggested ? 1 : 0) },
+  suggested: { label: 'Suggested', score: (f, g) => (f.id === g.suggested ? 1 : 0) },
   newest: { label: 'Newest', score: (f, g) => (g.newestFirst?.length ? -g.newestFirst.indexOf(f.id) : f.modified) },
   oldest: { label: 'Oldest', score: (f) => -f.modified },
   largest: { label: 'Largest', score: (f) => f.size },
@@ -1205,7 +1205,7 @@ const QUICK = {
   largest: { label: 'largest', rules: () => ['largest'] },
   shortest: { label: 'shortest name', rules: () => ['shortest', 'suggested'] },
   shortpath: { label: 'shortest path', rules: () => ['shortpath', 'suggested'] },
-  suggested: { label: 'Sift’s pick', rules: () => ['suggested'] },
+  suggested: { label: 'Suggested', rules: () => ['suggested'] },
 };
 
 // The files of a group that the filters show. Select actions only ever touch these.
@@ -1248,7 +1248,7 @@ function openRules(onApply) {
           <button class="linkbtn quiet" data-fup="${key}:${i}" ${i ? '' : 'disabled'}>↑</button><button class="linkbtn quiet" data-fdel="${key}:${i}">Remove</button></div>`).join('') : '<div class="empty-list">None.</div>'}</div>
         <div class="addrow"><button class="btn small" data-fadd="${key}">Add a folder…</button></div></div>`;
     };
-    d.innerHTML = `<div class="dh"><h2>My keep rules</h2><p>Which file stays in a group. Sift tries the rules from the top; the next one only decides when the ones above find files equal. Kept and protected files always stay.</p></div>
+    d.innerHTML = `<div class="dh"><h2>My keep rules</h2><p>Which file stays in a group. SpaceWastNoMore tries the rules from the top; the next one only decides when the ones above find files equal. Kept and protected files always stay.</p></div>
       <div class="rules">
         <div class="list">${on.map((k, i) => `<div class="li"><input type="checkbox" class="check" checked data-roff="${k}"><span class="p">${i + 1}. ${esc(CHAIN_RULES[k].label)}</span>
           <button class="linkbtn quiet" data-rup="${i}" ${i ? '' : 'disabled'}>↑</button><button class="linkbtn quiet" data-rdown="${i}" ${i < on.length - 1 ? '' : 'disabled'}>↓</button></div>`).join('')}
@@ -1346,7 +1346,7 @@ function renderDupes(main) {
       ${Object.entries(QUICK).filter(([k]) => k !== 'mine' && k !== 'suggested').map(([k, v]) => `<button class="btn small" data-allrule="${k}">${esc(v.label)}</button>`).join('')}
       <button class="btn small" id="keepAllShown" title="Unselect every shown file in the groups shown">keep all</button>
       <span class="chipsep"></span>
-      <button class="btn small" id="acceptSure" title="In every group of copies keep the file Sift would keep">Accept Sift’s pick in copies</button>
+      <button class="btn small" id="acceptSure" title="In every group of copies keep the file SpaceWastNoMore would keep">Accept suggestions in copies</button>
       <button class="btn small" id="keepMatching" title="Keep the files matching the search, select the other shown files of those groups">Keep matching</button>
       <button class="btn small" id="removeMatching" title="Select the files matching the search; never every file of a group">Remove matching</button>
       <button class="btn small" id="ignoreShown" title="Hide the groups shown for this job. They can be brought back from Groups ▾.">Ignore shown groups</button>
@@ -1399,7 +1399,7 @@ function renderDupes(main) {
     const f = S.files.get(row.id);
     const sel = st.sel.has(f.id);
     const stays = !sel && g.files.some((id) => st.sel.has(id));
-    const tags = (f.kept ? '<span class="tag">kept</span>' : '') + (!f.kept && isProtected(f) ? '<span class="tag" title="Protected by a path pattern">protected</span>' : '') + (row.id === g.suggested && !f.kept ? `<span class="tag accent" title="The one Sift would keep">Sift’s pick</span>` : '');
+    const tags = (f.kept ? '<span class="tag">kept</span>' : '') + (!f.kept && isProtected(f) ? '<span class="tag" title="Protected by a path pattern">protected</span>' : '') + (row.id === g.suggested && !f.kept ? `<span class="tag accent" title="The one SpaceWastNoMore would keep">suggested</span>` : '');
     return {
       cls: `member ${sel ? 'sel' : ''} ${stays ? 'stays' : ''} ${st.focus === i ? 'focus' : ''}`,
       html: `<div><input type="checkbox" class="check" tabindex="-1" ${sel ? 'checked' : ''} ${canSelect(f) ? '' : 'disabled'}></div>
@@ -1554,7 +1554,7 @@ function renderDupes(main) {
     const sure = groups.filter((g) => GROUP[g.kind].main);
     keepOne(sure, (g, ids) => pickByRules(g, ['suggested'], ids));
     list.redraw(); updateSel();
-    toast(`Sift’s pick stays in ${nf.format(sure.length)} group${sure.length === 1 ? '' : 's'} of copies; the other shown files are selected.`);
+    toast(`The suggested file stays in ${nf.format(sure.length)} group${sure.length === 1 ? '' : 's'} of copies; the other shown files are selected.`);
   };
   const byQuery = (keepThem) => {
     const qt = searchTest(F.query);
@@ -1614,7 +1614,7 @@ const SLIDERS = [
   { sec: 'old', key: 'untouchedMonths', title: 'Unused for at least', desc: 'A file nobody opened or changed for this long counts as old.', min: 1, max: 36, toUi: (v) => v, fromUi: (u) => u, label: months },
   { sec: 'old', key: 'archiveMonths', title: 'Archives older than', desc: 'Zip, 7z and rar files older than this count as old, even if opened lately.', min: 1, max: 24, toUi: (v) => v, fromUi: (u) => u, label: months },
   { sec: 'dupes', key: 'minSize', title: 'Leave out files smaller than', desc: 'Tiny files are rarely worth the time.', min: 0, max: MIN_STEPS.length - 1, toUi: (v) => nearest(MIN_STEPS, v), fromUi: (u) => MIN_STEPS[u], label: (v) => (v ? size(v) : 'Include all') },
-  { sec: 'dupes', key: 'looseness', title: 'How loosely to match', desc: 'Tight shows only variants Sift is nearly certain of. Loose shows more, also names that are only alike, with more wrong matches between them.', min: 1, max: 5, toUi: (v) => v, fromUi: (u) => u, label: (v) => ['Tightest', 'Tight', 'Normal', 'Loose', 'Loosest'][v - 1] },
+  { sec: 'dupes', key: 'looseness', title: 'How loosely to match', desc: 'Tight shows only variants SpaceWastNoMore is nearly certain of. Loose shows more, also names that are only alike, with more wrong matches between them.', min: 1, max: 5, toUi: (v) => v, fromUi: (u) => u, label: (v) => ['Tightest', 'Tight', 'Normal', 'Loose', 'Loosest'][v - 1] },
   { sec: 'files', key: 'maxSize', title: 'Leave out files larger than', desc: 'Skips very big files, like disk images, for both lists.', min: 0, max: MAX_STEPS.length - 1, toUi: (v) => nearest(MAX_STEPS, v), fromUi: (u) => MAX_STEPS[u], label: (v) => (v ? size(v) : 'No limit') },
 ];
 
@@ -1759,7 +1759,7 @@ function renderSetup(main) {
         <div class="list" id="flist">${folderRowsHtml(j)}</div>
         <div class="addrow"><button class="btn primary" id="addFolder">Add a folder…</button><button class="btn" id="pasteBtn">Paste paths…</button></div>
         <div id="pastebox" class="pastebox" hidden><textarea id="pasteIn" rows="3" placeholder="One path per line, or separated by ;"></textarea><button class="btn" id="pasteAdd">Add these</button></div>
-        <details class="skipbox"><summary>Skip: folders and patterns Sift never goes into (${S.overview.skip.length})</summary>
+        <details class="skipbox"><summary>Skip: folders and patterns SpaceWastNoMore never goes into (${S.overview.skip.length})</summary>
           <p class="hint">The same for every job. Use * for anything, like <b>*\\Steam\\*</b> or <b>*.tmp</b>.</p>
           <div class="list">${S.overview.skip.length ? S.overview.skip.map((p, i) => `<div class="li"><span class="p">${esc(p)}</span><button class="linkbtn quiet" data-unskip="${i}">Remove</button></div>`).join('') : '<div class="empty-list">Nothing skipped.</div>'}</div>
           <div class="addrow"><input id="skipIn" placeholder="A folder path or a pattern"><button class="btn" id="addSkip">Add</button></div></details>
@@ -1777,7 +1777,7 @@ function renderSetup(main) {
       </section>
 
       <section class="card"><h2><span class="stepn">4</span>Scan</h2>
-        <p class="hint">Sift only looks when you press Scan. Up to three jobs can scan at once.</p>
+        <p class="hint">SpaceWastNoMore only looks when you press Scan. Up to three jobs can scan at once.</p>
         <div id="scanArea">${scanAreaHtml()}</div>
       </section>
     </div>`;
@@ -1820,7 +1820,7 @@ function renderSetup(main) {
     else if (b.dataset.showf) invoke('open_file', { path: j.folders[Number(b.dataset.showf)].path }).catch(fail);
     else if (b.dataset.rm) {
       const f = j.folders[Number(b.dataset.rm)];
-      if (!await askOnce('Remove this folder?', `${f.path} is taken out of Sift’s folders and out of every job. The folder itself is not touched.`, 'Remove folder')) return;
+      if (!await askOnce('Remove this folder?', `${f.path} is taken out of SpaceWastNoMore’s folders and out of every job. The folder itself is not touched.`, 'Remove folder')) return;
       await invoke('remove_folder', { path: f.path }).catch(fail);
       await reloadFolders();
       refreshPicks();
@@ -2075,7 +2075,7 @@ function renderAct(main) {
           <div class="sub2" ${A.removal === 'move' ? '' : 'hidden'}><button class="btn small" id="pickMove">Choose folder…</button><span class="p muted" id="moveTo" title="${esc(A.moveTo)}">${esc(A.moveTo || 'No folder chosen')}</span>
             <label class="tgl small"><input type="checkbox" class="check" id="keepStructure" ${A.keepStructure ? 'checked' : ''}>Keep the folder structure</label></div></div>
         <div><label class="tgl"><input type="radio" class="check radio" name="removal" value="delete" ${A.removal === 'delete' ? 'checked' : ''}>Delete permanently</label>
-          <div class="sub2 dangertext" ${A.removal === 'delete' ? '' : 'hidden'}>They do not go to the Recycle Bin and can’t be put back. Sift asks once more before it does it.</div></div>
+          <div class="sub2 dangertext" ${A.removal === 'delete' ? '' : 'hidden'}>They do not go to the Recycle Bin and can’t be put back. SpaceWastNoMore asks once more before it does it.</div></div>
       </section>
       <section><h3>The file that stays <span class="muted">(optional)</span></h3>
         <div><label class="tgl"><input type="checkbox" class="check" id="moveKept" ${A.moveKept ? 'checked' : ''}>Move it to a folder</label>
@@ -2249,7 +2249,7 @@ async function goAct(scope) {
     let confirmed = false;
     if (permanent) {
       // The same dialog asks again, so the first question is never answered by a close event.
-      if (!await askOnce(`Delete ${nf.format(t.go)} file${t.go === 1 ? '' : 's'} for good?`, 'This can’t be undone. The files will not go to the Recycle Bin, and Sift cannot put them back.', 'Delete for good')) return;
+      if (!await askOnce(`Delete ${nf.format(t.go)} file${t.go === 1 ? '' : 's'} for good?`, 'This can’t be undone. The files will not go to the Recycle Bin, and SpaceWastNoMore cannot put them back.', 'Delete for good')) return;
       confirmed = true;
     }
     goBtn.disabled = true;
@@ -2297,14 +2297,14 @@ function renderHistory(main) {
   const entry = (x) => {
     const where = x.to ? ` → ${x.to}` : '';
     const undo = x.restoredAt ? '<span class="tag">undone</span>'
-      : x.kind === 'deleted' ? '<span class="tag warn" title="Deleted for good: Sift cannot bring it back">can’t be undone</span>'
+      : x.kind === 'deleted' ? '<span class="tag warn" title="Deleted for good: SpaceWastNoMore cannot bring it back">can’t be undone</span>'
         : x.kind === 'recycled' && !o.canPutBack ? '' : `<button class="linkbtn" data-back="${x.id}">${UNDO_TEXT[x.kind]}</button>`;
     return `<div class="li"><span class="tag ${x.kind === 'deleted' ? 'warn' : ''}">${KIND_TEXT[x.kind] || x.kind}</span>
       <span class="p" title="${esc(x.path + where)}\n${esc(x.reason)}">${esc(x.path + where)}</span>
       <span class="m" title="${esc(fullDate(x.at))}">${size(x.size)} · ${ago(x.at)}</span>${undo}</div>`;
   };
   main.innerHTML = header('History', `${nf.format(rem.length)} step${rem.length === 1 ? '' : 's'} · ${size(freed)} taken off the disk`) + `<div class="page">
-    <div class="card wide"><h2>What Sift did to files</h2><p class="hint">Newest first. Put back, move back and rename back undo a step as long as the file is still where Sift left it. A permanent delete can’t be undone.</p>
+    <div class="card wide"><h2>What SpaceWastNoMore did to files</h2><p class="hint">Newest first. Put back, move back and rename back undo a step as long as the file is still where SpaceWastNoMore left it. A permanent delete can’t be undone.</p>
       <div class="list">${rem.length ? rem.slice(0, 1000).map(entry).join('') : '<div class="empty-list">Nothing done yet.</div>'}</div></div>
     <div class="card wide"><h2>Scans</h2>
       <div class="list">${o.scans.length ? o.scans.map((s) => `<div class="li">
@@ -2323,8 +2323,8 @@ function renderWindows(main) {
 
 function renderKept(main) {
   const o = S.overview;
-  main.innerHTML = header('Kept and protected', 'What Sift never suggests, and what can never be selected.') + `<div class="page">
-    <div class="card"><h2>Kept files</h2><p class="hint">Files you chose to keep. Sift never suggests them for removal.</p>
+  main.innerHTML = header('Kept and protected', 'What SpaceWastNoMore never suggests, and what can never be selected.') + `<div class="page">
+    <div class="card"><h2>Kept files</h2><p class="hint">Files you chose to keep. SpaceWastNoMore never suggests them for removal.</p>
       <div class="list">${o.kept.length ? o.kept.slice(0, 500).map((k, i) => `<div class="li"><span class="p" title="${esc(k.path)}">${esc(k.path)}</span><span class="m">${ago(k.at)}</span><button class="linkbtn quiet" data-unkeep="${i}">Stop keeping</button></div>`).join('') : '<div class="empty-list">None yet. Use Keep on a file in the lists.</div>'}</div></div>
 
     <div class="card"><h2>Protected</h2><p class="hint">Files whose path matches one of these can never be selected for removal. Use * for anything, like <b>*\\Photos\\*</b>.</p>

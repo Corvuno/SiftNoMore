@@ -2,7 +2,7 @@
 name = "sift"
 version.workspace = true
 edition.workspace = true
-description = "Sift: finds old downloads and duplicates, and lets you decide what goes."
+description = "SpaceWastNoMore: finds old downloads and duplicates, and lets you decide what goes."
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
