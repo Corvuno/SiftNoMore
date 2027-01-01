@@ -187,7 +187,7 @@ fn exts(list: &[&str]) -> Vec<String> {
     list.iter().map(|e| e.to_string()).collect()
 }
 
-/// The presets that come with Sift. They cannot be changed or deleted.
+/// The presets that come with SpaceWastNoMore. They cannot be changed or deleted.
 pub fn builtin() -> Vec<Preset> {
     let base = JobSettings::default;
     vec![
@@ -208,7 +208,7 @@ pub fn builtin() -> Vec<Preset> {
         preset(
             "thorough",
             "Thorough clean",
-            "Everything Sift can tell, small files too, and names that are only alike.",
+            "Everything SpaceWastNoMore can tell, small files too, and names that are only alike.",
             true,
             true,
             JobSettings {

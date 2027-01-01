@@ -1,7 +1,7 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! The Sift window and what it can ask for. Everything runs only while the window is open and
+//! The SpaceWastNoMore window and what it can ask for. Everything runs only while the window is open and
 //! only when the user presses something: no background process, no autorun, no timers.
 
 mod db;
@@ -642,7 +642,7 @@ async fn act(
                 }
             };
             if first {
-                // A file that changed since the scan is left alone: what Sift said about it may
+                // A file that changed since the scan is left alone: what SpaceWastNoMore said about it may
                 // no longer be true.
                 if let Some((_, size, modified)) = seen.get(&op.id) {
                     let now = meta
@@ -850,6 +850,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // The folder (from the identifier in tauri.conf.json) and the file keep the app's
+            // earlier name, Sift: another name would start empty, without the saved jobs.
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let db = Db::open(&dir.join("sift.db"))?;
@@ -889,5 +891,5 @@ fn main() {
             open_file
         ])
         .run(tauri::generate_context!())
-        .expect("Sift could not start");
+        .expect("SpaceWastNoMore could not start");
 }

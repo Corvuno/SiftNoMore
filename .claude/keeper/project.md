@@ -8,13 +8,13 @@
   `settled.md`.
 - **Duplicates**: exact, same-name and near-name matches, and choosing what to keep.
 - **Results**: the list itself, filters, search, multi-select, the keep-list and ignore list.
-- **Memory**: what Sift remembers between runs (history, removal log, choices per folder).
+- **Memory**: what SpaceWastNoMore remembers between runs (history, removal log, choices per folder).
 - **Windows cleaning**: startup programs and temp files. Later.
 
 ## What else to read, and when
 
 - `vision.md` and `settled.md` before taking a view on any part.
-- `settled.md` holds what is decided about Sift and why, by topic, design included.
+- `settled.md` holds what is decided about SpaceWastNoMore and why, by topic, design included.
 - `build-rules.md` before touching code: how it is made, where things live, the checks.
 - `CLAUDE.md` holds the hard lines and wins where it is stricter.
 

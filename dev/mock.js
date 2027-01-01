@@ -76,7 +76,7 @@
 
   const BUILTIN = [
     ['quick', 'Quick scan', 'Old files and copies, big files only. Fast: names and sizes first.', true, true, { untouchedMonths: 12, archiveMonths: 6, minSize: 1 << 20, compare: 'easy' }],
-    ['thorough', 'Thorough clean', 'Everything Sift can tell, small files too, and names that are only alike.', true, true, {}],
+    ['thorough', 'Thorough clean', 'Everything SpaceWastNoMore can tell, small files too, and names that are only alike.', true, true, {}],
     ['easy', 'Easy duplicates', 'The same file twice, checked by MD5, whatever the name.', false, true, { compare: 'easy' }],
     ['advanced', 'Advanced duplicates', 'Also variants: other versions, formats and builds, and names that are alike.', false, true, {}],
     ['installers', 'Installer leftovers', 'Installers that are installed already, replaced by a newer version, or just old.', true, false, { untouchedMonths: 3, extensions: ['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle'] }],

@@ -1,4 +1,4 @@
-//! Sift's core: walking folders, telling what is old, finding duplicates. No window and no
+//! SpaceWastNoMore's core: walking folders, telling what is old, finding duplicates. No window and no
 //! Windows-only parts live here, so all of it can be tested anywhere.
 
 pub mod dupes;

@@ -1,4 +1,4 @@
-//! What Sift remembers between runs, in one SQLite file in the user's app-data folder: settings,
+//! What SpaceWastNoMore remembers between runs, in one SQLite file in the user's app-data folder: settings,
 //! the pool of folders, jobs (each with its folders, settings and saved result), own presets,
 //! skip patterns, the keep-list, content fingerprints, the scan history and the log of what went
 //! to the Recycle Bin.
@@ -253,7 +253,7 @@ impl Db {
     }
 
     /// The first time jobs exist: one job, "Downloads", takes over the folders, settings and last
-    /// result that Sift had before jobs.
+    /// result that SpaceWastNoMore had before jobs.
     fn migrate_to_jobs(&self) -> rusqlite::Result<()> {
         let n: i64 = self
             .conn
@@ -718,7 +718,7 @@ impl Db {
         rows.collect()
     }
 
-    /// Writes one thing Sift did to a file into History.
+    /// Writes one thing SpaceWastNoMore did to a file into History.
     pub fn log_action(
         &self,
         kind: &str,
@@ -765,7 +765,7 @@ impl Db {
         Ok(())
     }
 
-    /// The single result Sift kept before jobs existed; only read, to move it into the first job.
+    /// The single result SpaceWastNoMore kept before jobs existed; only read, to move it into the first job.
     fn load_result(&self) -> rusqlite::Result<Option<String>> {
         self.conn
             .query_row("SELECT json FROM last_result WHERE id = 1", [], |r| {

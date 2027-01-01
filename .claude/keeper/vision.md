@@ -1,10 +1,10 @@
 # Vision
 
-## What Sift is
+## What SpaceWastNoMore is
 
 A Windows desktop app for a PC that has been used far too long. Over the years it fills up with
 leftovers: downloads nobody opened again, installers for programs already installed, archives
-already unpacked, old PDFs, saves, the same file downloaded twice. Sift goes through the folders
+already unpacked, old PDFs, saves, the same file downloaded twice. SpaceWastNoMore goes through the folders
 the user points it at, finds that clutter, says where each file came from (the program or the
 website, through the download mark Windows keeps on a file) or groups it sensibly, and shows it
 so the user can decide what goes. Later it also lightens what Windows loads at startup and in the
@@ -37,5 +37,5 @@ One desktop app that remembers its state, in this order:
    installer version).
 3. Windows cleaning, as a later tab.
 
-Results can be filtered richly (name, size, type and more) and selected many at a time. Sift
+Results can be filtered richly (name, size, type and more) and selected many at a time. SpaceWastNoMore
 remembers a keep-list, the scan history, a log of what was removed, and the choices per folder.

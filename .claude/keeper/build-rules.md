@@ -1,15 +1,16 @@
 # Build rules
 
-## How Sift is made
+## How SpaceWastNoMore is made
 
 - Rust with Tauri 2: a Rust core does the work, a web page is the window. SQLite (bundled into
-  the app) holds what Sift remembers.
+  the app) holds what SpaceWastNoMore remembers.
 - `core/`: all scanning and matching (`names` reads file names, `scan` walks folders, `dupes`
   finds duplicates, `old` decides what is old, `plan` works out the Act step: who goes, who stays,
   where moved files land, which kept files are renamed). No window and no Windows-only code, so it is
   tested on any machine. Anything that decides what the user sees belongs here, with a test.
 - `app/`: the Tauri shell. `main.rs` holds the commands the window calls, `db.rs` what is
   remembered, `installed.rs` reads installed programs (Windows only).
+- `app/nsis-hooks.nsh`: what the installer does extra: it takes the place of an installed Sift.
 - `ui/`: plain HTML, CSS and JavaScript, no framework and no build step. Long lists draw only
   the rows in view; keep it that way, because a scan can find very many files.
 - `dev/preview.html` shows the window in a normal browser with made-up files (`dev/mock.js`).
@@ -27,7 +28,7 @@
   No `remove_file` anywhere else, and nothing is ever overwritten: a taken name gets " (2)".
 - Nothing runs unless the user presses something: no tray, no autostart, no timers, no
   background service. A scan runs only while the window is open.
-- Sift's look is its own: design from the product's own pieces, never from the older tool.
+- SpaceWastNoMore's look is its own: design from the product's own pieces, never from the older tool.
 
 ## Checks
 
@@ -37,5 +38,5 @@
   `cargo build -p sift --release --target x86_64-pc-windows-gnu` (needs the mingw-w64 gcc).
 - Remote: the "Windows build" workflow (`.claude/keeper/checks-workflow`) tests the core, builds
   the installer and the portable exe, and puts them on the "newest" release, which is where
-  Sift is downloaded.
+  SpaceWastNoMore is downloaded.
 - A look at the window: open `dev/preview.html` through a local web server, light and dark.
