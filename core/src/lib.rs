@@ -82,8 +82,10 @@ pub fn run(
     if can_regroup {
         dupe_settings.alike = dupes::Alike::OtherWord;
         dupe_settings.strong_only = false;
-        dupe_settings.checks = presets::Checks::default();
     }
+    // The checks are about the groups shown. Without those, variants only tell which installers
+    // are replaced by a newer one.
+    dupe_settings.checks = presets::Checks::default();
     let hashing = dupes::Hashing {
         cancel,
         progress: &|done, total| progress(Progress::Comparing { done, total }),
@@ -106,11 +108,13 @@ pub fn run(
     }
     // Which installer is the newest goes by the job's own setting: the loosest also ties
     // together what has little to do with each other.
+    let mut pool: Vec<u32> = groups.iter().flat_map(|g| g.files.clone()).collect();
+    pool.sort_unstable();
+    pool.dedup();
     let versions = if can_regroup && req.find_old {
-        let ids: HashSet<u32> = groups.iter().flat_map(|g| g.files.clone()).collect();
-        let pool: Vec<FileEntry> = ids
-            .into_par_iter()
-            .map(|i| {
+        let pool: Vec<FileEntry> = pool
+            .par_iter()
+            .map(|&i| {
                 let f = files[i as usize].clone();
                 let origin_detail = origin(&f);
                 FileEntry { origin_detail, ..f }
@@ -183,7 +187,10 @@ pub fn run(
     result.groups = groups;
     if can_regroup {
         result.groups.retain(|g| settings.wants(g.kind));
-        result.matched = Some(settings.clone());
+        result.matched = Some(model::Matched {
+            settings: settings.clone(),
+            files: pool,
+        });
         regroup(&mut result, settings.looseness, settings.checks);
     }
     result.fill_keys();
@@ -193,12 +200,16 @@ pub fn run(
 /// Matches the variants of a result again, looser or tighter, without looking at the disk. Copies
 /// and old files stay as they are. False when the result can't do this: it needs a new scan.
 pub fn regroup(result: &mut ScanResult, looseness: u8, checks: presets::Checks) -> bool {
-    let Some(settings) = result.matched.as_mut() else {
+    let Some(matched) = result.matched.as_mut() else {
         return false;
     };
+    let settings = &mut matched.settings;
     settings.looseness = looseness;
     settings.checks = checks;
-    let mut found = dupes::variants_of(&result.files, &settings.dupes(false));
+    let ids: HashSet<u32> = matched.files.iter().copied().collect();
+    let files = result.files.iter().filter(|f| ids.contains(&f.id));
+    let files: Vec<FileEntry> = files.cloned().collect();
+    let mut found = dupes::variants_of(&files, &settings.dupes(false));
     found.retain(|g| settings.wants(g.kind));
     let kept: HashSet<u32> = result
         .files
@@ -479,6 +490,30 @@ mod tests {
     }
 
     #[test]
+    fn looking_for_old_files_does_not_change_the_groups() {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["budget report.pdf", "budget annual report.pdf"] {
+            for dir in ["a", "b"] {
+                std::fs::create_dir_all(d.path().join(dir)).unwrap();
+                std::fs::write(d.path().join(dir).join(n), n.repeat(40)).unwrap();
+            }
+        }
+        for c in 'a'..='n' {
+            let n = format!("budget m{c}.pdf");
+            std::fs::write(d.path().join(&n), &n).unwrap();
+        }
+        let mut with = request(d.path(), true, true);
+        let mut without = request(d.path(), false, true);
+        for step in 1..=5 {
+            with.settings.looseness = step;
+            without.settings.looseness = step;
+            let keys =
+                |r: ScanResult| -> Vec<String> { r.groups.into_iter().map(|g| g.key).collect() };
+            assert_eq!(keys(go(&with)), keys(go(&without)), "step {step}");
+        }
+    }
+
+    #[test]
     fn a_newer_version_is_not_guessed_from_loose_names() {
         let d = tempfile::tempdir().unwrap();
         for n in ["Offer tool red 1.0.exe", "Offer tool blue 2.0.exe"] {
@@ -498,6 +533,11 @@ mod tests {
         }
         let r = go(&req);
         assert_eq!((replaced(&r), r.groups.len()), (1, 0));
+        // Also where there are no groups of variants at all.
+        req.settings.compare = presets::Compare::Easy;
+        assert_eq!(replaced(&go(&req)), 1);
+        req.find_dupes = false;
+        assert_eq!(replaced(&go(&req)), 1);
     }
 
     #[test]

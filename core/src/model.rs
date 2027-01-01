@@ -243,10 +243,18 @@ pub struct ScanResult {
     pub groups: Vec<Group>,
     pub stats: Stats,
     pub cancelled: bool,
-    /// The settings `groups` was made with, when variants can be matched again without a scan
+    /// How `groups` was made, when variants can be matched again without a scan
     /// (see `regroup`). None for Easy, and for results saved by older versions.
     #[serde(default)]
-    pub matched: Option<crate::presets::JobSettings>,
+    pub matched: Option<Matched>,
+}
+
+/// What it takes to match the variants of a result again.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Matched {
+    pub settings: crate::presets::JobSettings,
+    /// The files the loosest match ties to another. Old files that nothing is like are not in it.
+    pub files: Vec<u32>,
 }
 
 impl ScanResult {
